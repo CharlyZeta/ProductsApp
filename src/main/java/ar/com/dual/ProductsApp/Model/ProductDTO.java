@@ -17,9 +17,9 @@ public class ProductDTO {
     private String sku;
     private String stock_status;
     private String weight;
-    private Dimension dimensions;
+    private Dimension dimensions; // Ahora el tipo es Dimension
     private List<ProductImage> images;
-    private List<Category> categories;
+    private List<CategoryDTO> categories; // Usaremos un DTO para Category para evitar la recursión
     private String price;
     private String regular_price;
     private String sale_price;

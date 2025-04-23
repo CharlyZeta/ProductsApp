@@ -1,5 +1,8 @@
 package ar.com.dual.ProductsApp.Model;
 
+import lombok.Data;
+
+@Data
 public class Dimension {
     private String length;
     private String width;

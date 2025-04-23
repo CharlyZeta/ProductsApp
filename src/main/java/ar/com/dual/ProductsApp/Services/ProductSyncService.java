@@ -1,11 +1,6 @@
 package ar.com.dual.ProductsApp.Services;
 
-
-import ar.com.dual.ProductsApp.Exceptions.SyncFailedException;
-import ar.com.dual.ProductsApp.Model.Category;
-import ar.com.dual.ProductsApp.Model.Product;
-import ar.com.dual.ProductsApp.Model.ProductDTO;
-import ar.com.dual.ProductsApp.Model.ProductImage;
+import ar.com.dual.ProductsApp.Model.*;
 import ar.com.dual.ProductsApp.Repository.CategoryRepository;
 import ar.com.dual.ProductsApp.Repository.ProductImageRepository;
 import ar.com.dual.ProductsApp.Repository.ProductRepository;
@@ -51,6 +46,8 @@ public class ProductSyncService {
             List<Product> productsToSave = new ArrayList<>();
             for (ProductDTO dto : productDTOs) {
                 try {
+                    log.info("Procesando producto con ID: {}", dto.getId());
+                    log.info("Categorías del producto {}: {}", dto.getId(), dto.getCategories()); // <--- ADDED LOGGING
                     Product product = convertProductDTOToEntity(dto);
                     productsToSave.add(product);
                     result.incrementProcessed();
@@ -155,6 +152,7 @@ public class ProductSyncService {
         Set<Category> categories = new HashSet<>();
         for (Object catObj : dto.getCategories()) {
             try {
+                log.info("Procesando categoría: {}", catObj); // <--- ADDED LOGGING
                 Category category = convertToCategory(catObj);
                 if (category != null) {
                     categories.add(category);
@@ -171,8 +169,32 @@ public class ProductSyncService {
             return (Category) categoryObj;
         }
 
-        if (categoryObj instanceof Map) {
-            Map<?, ?> categoryMap = (Map<?, ?>) categoryObj;
+        if (categoryObj instanceof CategoryDTO dto) {
+            Long id = dto.getId();
+            if (id == null) return null;
+
+            String name = dto.getName();
+            String slug = dto.getSlug();
+            if (name == null || slug == null) return null;
+
+            Category existingCategory = categoryRepository.findById(id).orElse(null);
+            if (existingCategory != null) {
+                if (!existingCategory.getName().equals(name) || !existingCategory.getSlug().equals(slug)) {
+                    existingCategory.setName(name);
+                    existingCategory.setSlug(slug);
+                    return categoryRepository.save(existingCategory);
+                }
+                return existingCategory;
+            } else {
+                Category newCategory = new Category();
+                newCategory.setId(id);
+                newCategory.setName(name);
+                newCategory.setSlug(slug);
+                return newCategory; // No guardar aquí, se guarda en batch después
+            }
+        }
+
+        if (categoryObj instanceof Map<?, ?> categoryMap) {
             Long id = parseSafeLong(categoryMap.get("id"));
             if (id == null) return null;
 
@@ -180,22 +202,21 @@ public class ProductSyncService {
             String slug = getSafeString(categoryMap, "slug");
             if (name == null || slug == null) return null;
 
-            return categoryRepository.findById(id)
-                    .map(existing -> {
-                        if (!existing.getName().equals(name) || !existing.getSlug().equals(slug)) {
-                            existing.setName(name);
-                            existing.setSlug(slug);
-                            return categoryRepository.save(existing);
-                        }
-                        return existing;
-                    })
-                    .orElseGet(() -> {
-                        Category newCategory = new Category();
-                        newCategory.setId(id);
-                        newCategory.setName(name);
-                        newCategory.setSlug(slug);
-                        return categoryRepository.save(newCategory);
-                    });
+            Category existingCategory = categoryRepository.findById(id).orElse(null);
+            if (existingCategory != null) {
+                if (!existingCategory.getName().equals(name) || !existingCategory.getSlug().equals(slug)) {
+                    existingCategory.setName(name);
+                    existingCategory.setSlug(slug);
+                    return categoryRepository.save(existingCategory);
+                }
+                return existingCategory;
+            } else {
+                Category newCategory = new Category();
+                newCategory.setId(id);
+                newCategory.setName(name);
+                newCategory.setSlug(slug);
+                return newCategory; // No guardar aquí, se guarda en batch después
+            }
         }
 
         log.warn("Tipo de categoría no soportado: {}", categoryObj.getClass());
@@ -209,6 +230,7 @@ public class ProductSyncService {
                     .filter(p -> p.getCategories() != null)
                     .flatMap(p -> p.getCategories().stream())
                     .collect(Collectors.toSet());
+            log.info("Número de categorías a guardar: {}", allCategories.size()); // <--- ADDED LOGGING
             categoryRepository.saveAll(allCategories);
 
             // Luego guardar imágenes
@@ -216,10 +238,12 @@ public class ProductSyncService {
                     .filter(p -> p.getImages() != null)
                     .flatMap(p -> p.getImages().stream())
                     .collect(Collectors.toSet());
+            log.info("Número de imágenes a guardar: {}", allImages.size()); // <--- ADDED LOGGING
             productImageRepository.saveAll(allImages);
 
             // Finalmente guardar productos
             productRepository.deleteAllInBatch();
+            log.info("Número de productos a guardar: {}", products.size()); // <--- ADDED LOGGING
             List<Product> savedProducts = productRepository.saveAll(products);
             result.setSavedProducts(savedProducts.size());
 
@@ -283,19 +307,19 @@ public class ProductSyncService {
     // Clases internas
     @Getter
     public static class SyncResult {
+        @Setter
         private boolean success;
+        @Setter
         private String errorMessage;
+        @Setter
         private int totalProducts;
         private int processed;
+        @Setter
         private int savedProducts;
+        @Setter
         private long duration;
 
         public void incrementProcessed() { this.processed++; }
-        public void setSuccess(boolean success) { this.success = success; }
-        public void setErrorMessage(String errorMessage) { this.errorMessage = errorMessage; }
-        public void setTotalProducts(int totalProducts) { this.totalProducts = totalProducts; }
-        public void setSavedProducts(int savedProducts) { this.savedProducts = savedProducts; }
-        public void setDuration(long duration) { this.duration = duration; }
 
         @Override
         public String toString() {
