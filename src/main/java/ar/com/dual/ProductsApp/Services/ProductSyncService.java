@@ -47,7 +47,7 @@ public class ProductSyncService {
             for (ProductDTO dto : productDTOs) {
                 try {
                     log.info("Procesando producto con ID: {}", dto.getId());
-                    log.info("Categorías del producto {}: {}", dto.getId(), dto.getCategories()); // <--- ADDED LOGGING
+                    //log.info("Categorías del producto {}: {}", dto.getId(), dto.getCategories()); // <--- ADDED LOGGING
                     Product product = convertProductDTOToEntity(dto);
                     productsToSave.add(product);
                     result.incrementProcessed();
@@ -152,11 +152,13 @@ public class ProductSyncService {
         Set<Category> categories = new HashSet<>();
         for (Object catObj : dto.getCategories()) {
             try {
-                log.info("Procesando categoría: {}", catObj); // <--- ADDED LOGGING
+
                 Category category = convertToCategory(catObj);
                 if (category != null) {
                     categories.add(category);
+                    log.info("Procesando categoría: {}", category.getName()); // <--- ADDED LOGGING
                 }
+
             } catch (Exception e) {
                 log.error("Error procesando categoría para producto {}: {}", dto.getId(), e.getMessage());
             }
