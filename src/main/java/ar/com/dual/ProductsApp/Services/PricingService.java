@@ -17,6 +17,7 @@ import java.util.Locale;
 public class PricingService {
     private final PriceCoefficientsRepository coefficientsRepository;
 
+    // Calcula los precios con tarjeta de crédito y con sistema de pago diario
     public Map<String, String> calculateAllPrices(Product product) {
         PriceCoefficients coefficients = coefficientsRepository.findTopByOrderByLastUpdatedDesc()
                 .orElseThrow(() -> new IllegalStateException("No hay coeficientes de precios configurados"));

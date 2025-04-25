@@ -81,7 +81,7 @@ public class ProductService {
         } else {
             // Este bloque manejará los casos donde dimensions es null o no contiene " x " o está vacío
             if (product.getDimensions() != null && !product.getDimensions().isEmpty()) {
-                System.err.println("Formato de dimensiones sin ' x ' para el producto con ID: " + product.getId() + " - Valor: " + product.getDimensions());
+                System.err.println("Producto sin medidas configuradas!");
             }
             dto.setDimensions(null);
         }
@@ -126,10 +126,7 @@ public class ProductService {
             product.setDimensions(dto.getDimensions().getLength() + " x " + dto.getDimensions().getWidth() + " x " + dto.getDimensions().getHeight());
         }
         product.setImages(dto.getImages());
-        // Se necesitará lógica para convertir CategoryDTO a Category entity si es necesario para la creación/actualización
-        // Esto podría implicar buscar las categorías existentes por ID.
-        // Por ahora, se lo dejará como está para enfocarnos en la lectura.
-        // product.setCategories(dto.getCategories());
+
         try {
             product.setPrice(dto.getPrice() != null ? new BigDecimal(dto.getPrice()).setScale(2, RoundingMode.HALF_UP) : null);
             product.setRegularPrice(dto.getRegular_price() != null ? new BigDecimal(dto.getRegular_price()).setScale(2, RoundingMode.HALF_UP) : null);

@@ -2,6 +2,8 @@ package ar.com.dual.ProductsApp.Model;
 
 import jakarta.persistence.*;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.ToString;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -9,6 +11,8 @@ import java.util.List;
 
 @Entity
 @Data
+@EqualsAndHashCode(exclude = "images") // Avoid circular dependency issues
+@ToString(exclude = "images")
 public class Product {
     @Id
     private Long id;
@@ -36,7 +40,12 @@ public class Product {
     @Transient
     private BigDecimal costoXD;
 
-    @OneToMany(mappedBy = "product", cascade = CascadeType.ALL, orphanRemoval = true)
+    @ManyToMany(cascade = {CascadeType.PERSIST, CascadeType.MERGE})
+    @JoinTable(
+            name = "product_product_image",
+            joinColumns = @JoinColumn(name = "product_id"),
+            inverseJoinColumns = @JoinColumn(name = "product_image_id")
+    )
     private List<ProductImage> images = new ArrayList<>();
 
     @ManyToMany
@@ -45,5 +54,16 @@ public class Product {
     @PostLoad
     private void calculateCostoXD() {
         this.costoXD = (salePrice != null) ? salePrice : price;
+    }
+
+    // Helper methods to manage the relationship
+    public void addImage(ProductImage image) {
+        this.images.add(image);
+        image.getProducts().add(this);
+    }
+
+    public void removeImage(ProductImage image) {
+        this.images.remove(image);
+        image.getProducts().remove(this);
     }
 }

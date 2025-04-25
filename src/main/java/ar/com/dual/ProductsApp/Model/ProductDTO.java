@@ -1,12 +1,12 @@
 package ar.com.dual.ProductsApp.Model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Data;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
-import ar.com.dual.ProductsApp.Model.PriceCoefficients;
-import org.springframework.beans.factory.annotation.Autowired;
+
 
 @Data
 public class ProductDTO {
@@ -17,17 +17,18 @@ public class ProductDTO {
     private String sku;
     private String stock_status;
     private String weight;
-    private Dimension dimensions; // Ahora el tipo es Dimension
+    private Dimension dimensions;
     private List<ProductImage> images;
-    private List<CategoryDTO> categories; // Usaremos un DTO para Category para evitar la recursión
+    private List<CategoryDTO> categories;
     private String price;
     private String regular_price;
     private String sale_price;
 
 
+    @JsonIgnore
+    private BigDecimal basePercentageValue;
 
-    private BigDecimal basePercentageValue; // Necesitas tener este valor disponible
-
+    @JsonIgnore
     public BigDecimal getPriceValue() {
         try {
             return new BigDecimal(this.price != null ? this.price : "0").setScale(2, RoundingMode.HALF_UP);
@@ -37,6 +38,7 @@ public class ProductDTO {
         }
     }
 
+    @JsonIgnore
     public BigDecimal getRegularPriceValue() {
         try {
             return new BigDecimal(this.regular_price != null ? this.regular_price : "0").setScale(2, RoundingMode.HALF_UP);
@@ -46,6 +48,7 @@ public class ProductDTO {
         }
     }
 
+    @JsonIgnore
     public BigDecimal getSalePriceValue() {
         if (this.sale_price != null && !this.sale_price.isEmpty()) {
             try {
@@ -58,6 +61,7 @@ public class ProductDTO {
         return null;
     }
 
+    @JsonIgnore
     public BigDecimal getDiscountPercentage() {
         BigDecimal regularPrice = getRegularPriceValue();
         BigDecimal salePrice = getSalePriceValue();

@@ -1,6 +1,10 @@
 package ar.com.dual.ProductsApp.Services;
 
-import ar.com.dual.ProductsApp.Model.*;
+import ar.com.dual.ProductsApp.Model.Category;
+import ar.com.dual.ProductsApp.Model.CategoryDTO;
+import ar.com.dual.ProductsApp.Model.Product;
+import ar.com.dual.ProductsApp.Model.ProductDTO;
+import ar.com.dual.ProductsApp.Model.ProductImage;
 import ar.com.dual.ProductsApp.Repository.CategoryRepository;
 import ar.com.dual.ProductsApp.Repository.ProductImageRepository;
 import ar.com.dual.ProductsApp.Repository.ProductRepository;
@@ -47,7 +51,7 @@ public class ProductSyncService {
             for (ProductDTO dto : productDTOs) {
                 try {
                     log.info("Procesando producto con ID: {}", dto.getId());
-                    //log.info("Categorías del producto {}: {}", dto.getId(), dto.getCategories()); // <--- ADDED LOGGING
+                    log.info("Categorías del producto {}: {}", dto.getId(), dto.getCategories());
                     Product product = convertProductDTOToEntity(dto);
                     productsToSave.add(product);
                     result.incrementProcessed();
@@ -104,39 +108,52 @@ public class ProductSyncService {
             return;
         }
 
-        List<ProductImage> images = new ArrayList<>();
+        log.info("Producto ID {}: {} imágenes encontradas en DTO", dto.getId(), dto.getImages().size());
         for (Object imgObj : dto.getImages()) {
             try {
+                log.info("Producto ID {}: Procesando imagen: {}", dto.getId(), imgObj);
                 ProductImage image = convertToProductImage(imgObj);
-                if (image != null && !images.contains(image)) {
-                    images.add(image);
+                if (image != null && !product.getImages().contains(image)) {
+                    log.info("Producto ID {}: Imagen convertida: {}", dto.getId(), image);
+                    product.getImages().add(image);
+                } else {
+                    log.warn("Producto ID {}: No se pudo convertir la imagen o ya existe", dto.getId(), imgObj);
                 }
             } catch (Exception e) {
                 log.error("Error procesando imagen para producto {}: {}", dto.getId(), e.getMessage());
             }
         }
-        product.setImages(images);
+        log.info("Producto ID {}: Lista de imágenes asociadas: {}", dto.getId(), product.getImages());
     }
 
     private ProductImage convertToProductImage(Object imageObj) {
-        if (imageObj instanceof ProductImage) {
-            return (ProductImage) imageObj;
+        if (imageObj instanceof ProductImage existingImage) {
+            log.info("Imagen ya es instancia de ProductImage: {}", existingImage);
+            // Buscar si ya existe en la base por su src
+            return productImageRepository.findBySrc(existingImage.getSrc())
+                    .orElseGet(() -> {
+                        // Si no existe, guardar la instancia recibida
+                        log.info("Guardando nueva imagen desde instancia recibida: {}", existingImage);
+                        return productImageRepository.save(existingImage);
+                    });
         }
 
-        if (imageObj instanceof Map) {
-            Map<?, ?> imageMap = (Map<?, ?>) imageObj;
+        if (imageObj instanceof Map<?, ?> imageMap) {
             Long id = parseSafeLong(imageMap.get("id"));
-            if (id == null) return null;
+            String src = getSafeString(imageMap, "src");
+            String alt = getSafeString(imageMap, "alt");
+            if (src == null) return null;
 
-            return productImageRepository.findById(id)
+            log.info("Buscando imagen por src desde Map: {}", src);
+            return productImageRepository.findBySrc(src)
                     .orElseGet(() -> {
                         ProductImage newImage = new ProductImage();
-                        newImage.setId(id);
-                        newImage.setSrc(getSafeString(imageMap, "src"));
+                        newImage.setId(id); // Keep the id from WooCommerce
+                        newImage.setSrc(src);
                         newImage.setName(getSafeString(imageMap, "name"));
-                        newImage.setAlt(getSafeString(imageMap, "alt"));
-                        // NO GUARDAR AQUÍ: return productImageRepository.save(newImage);
-                        return newImage; // Devolver la instancia sin guardar
+                        newImage.setAlt(alt);
+                        log.info("Guardando nueva imagen desde Map: {}", newImage);
+                        return productImageRepository.save(newImage);
                     });
         }
 
@@ -149,21 +166,19 @@ public class ProductSyncService {
             return;
         }
 
-        Set<Category> categories = new HashSet<>();
+        List<Category> categories = new ArrayList<>();
         for (Object catObj : dto.getCategories()) {
             try {
-
+                log.info("Procesando categoría: {}", catObj);
                 Category category = convertToCategory(catObj);
-                if (category != null) {
+                if (category != null && !categories.contains(category)) {
                     categories.add(category);
-                    log.info("Procesando categoría: {}", category.getName()); // <--- ADDED LOGGING
                 }
-
             } catch (Exception e) {
                 log.error("Error procesando categoría para producto {}: {}", dto.getId(), e.getMessage());
             }
         }
-        product.setCategories(new ArrayList<>(categories));
+        product.setCategories(categories);
     }
 
     private Category convertToCategory(Object categoryObj) {
@@ -232,20 +247,19 @@ public class ProductSyncService {
                     .filter(p -> p.getCategories() != null)
                     .flatMap(p -> p.getCategories().stream())
                     .collect(Collectors.toSet());
-            log.info("Número de categorías a guardar: {}", allCategories.size()); // <--- ADDED LOGGING
+            log.info("Número de categorías a guardar: {}", allCategories.size());
             categoryRepository.saveAll(allCategories);
 
-            // Luego guardar imágenes
+            // Guardar o actualizar imágenes
             Set<ProductImage> allImages = products.stream()
                     .filter(p -> p.getImages() != null)
                     .flatMap(p -> p.getImages().stream())
                     .collect(Collectors.toSet());
-            log.info("Número de imágenes a guardar: {}", allImages.size()); // <--- ADDED LOGGING
+            log.info("Número de imágenes a guardar/actualizar: {}", allImages.size());
             productImageRepository.saveAll(allImages);
 
-            // Finalmente guardar productos
+            // Guardar productos (JPA will handle the ManyToMany relationships)
             productRepository.deleteAllInBatch();
-            log.info("Número de productos a guardar: {}", products.size()); // <--- ADDED LOGGING
             List<Product> savedProducts = productRepository.saveAll(products);
             result.setSavedProducts(savedProducts.size());
 
@@ -290,7 +304,7 @@ public class ProductSyncService {
         }
     }
 
-    // Métodos para manejo de resultados
+    // Métodos para manejo de resultados (sin cambios)
     private CompletableFuture<SyncResult> prepareSuccessfulResult(SyncResult result, long startTime) {
         long duration = System.currentTimeMillis() - startTime;
         result.setSuccess(true);
@@ -306,7 +320,7 @@ public class ProductSyncService {
         return CompletableFuture.failedFuture(e);
     }
 
-    // Clases internas
+    // Clases internas (sin cambios)
     @Getter
     public static class SyncResult {
         @Setter
