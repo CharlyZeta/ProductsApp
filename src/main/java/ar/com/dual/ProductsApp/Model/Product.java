@@ -1,13 +1,14 @@
 package ar.com.dual.ProductsApp.Model;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
-import lombok.Data;
-import lombok.EqualsAndHashCode;
-import lombok.ToString;
+import lombok.*;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Entity
 @Data
@@ -37,6 +38,21 @@ public class Product {
     @Column(precision = 19, scale = 2)
     private BigDecimal salePrice;
 
+    private String status;
+
+    @ElementCollection
+    @CollectionTable(name = "product_attributes", joinColumns = @JoinColumn(name = "product_id"))
+    @MapKeyColumn(name = "attribute_name")
+
+    @Column(name = "attribute_value")
+    private Map<String, String> attributes = new HashMap<>();
+
+    @Column(name = "global_unique_id")
+    private String global_unique_id;
+
+    @JsonProperty("permalink")
+    private String productLink;
+
     @Transient
     private BigDecimal costoXD;
 
@@ -50,6 +66,10 @@ public class Product {
 
     @ManyToMany
     private List<Category> categories = new ArrayList<>();
+
+    @Transient
+    @JsonProperty("calculatedPrices")
+    private Map<String, String> calculatedPricesMap;
 
     @PostLoad
     private void calculateCostoXD() {
@@ -66,4 +86,5 @@ public class Product {
         this.images.remove(image);
         image.getProducts().remove(this);
     }
+
 }

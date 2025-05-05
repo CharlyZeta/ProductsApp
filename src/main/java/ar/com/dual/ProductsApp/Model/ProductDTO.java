@@ -1,11 +1,14 @@
 package ar.com.dual.ProductsApp.Model;
 
+import com.fasterxml.jackson.annotation.JacksonInject;
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Data;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
+import java.util.Map;
 
 
 @Data
@@ -16,6 +19,16 @@ public class ProductDTO {
     private String short_description;
     private String sku;
     private String stock_status;
+    private String status;
+
+    private List<WooCommerceAttributeDTO> attributes;
+
+    private WooCommerceLinksDTO _links;
+
+    private String global_unique_id;
+
+    private String permalink;
+
     private String weight;
     private Dimension dimensions;
     private List<ProductImage> images;
@@ -71,5 +84,12 @@ public class ProductDTO {
         }
         return null;
     }
+//    public String getProductLink() {
+//        return permalink;
+//    }
+//
+//    public void setProductLink(String permalink) {
+//        this.permalink = permalink;
+//    }
 
 }

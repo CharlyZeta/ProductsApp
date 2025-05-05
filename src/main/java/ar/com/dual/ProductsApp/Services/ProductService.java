@@ -8,7 +8,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
@@ -65,6 +67,44 @@ public class ProductService {
         dto.setSku(product.getSku());
         dto.setStock_status(product.getStockStatus());
         dto.setWeight(String.valueOf(product.getWeight()));
+        dto.setPermalink(String.valueOf(product.getProductLink()));
+        dto.setGlobal_unique_id(String.valueOf(product.getGlobal_unique_id()));
+        dto.setStatus(product.getStatus());
+        // --- INICIO: Mapeo de Atributos ---
+        Map<String, String> entityAttributes = product.getAttributes();
+        if (entityAttributes != null && !entityAttributes.isEmpty()) {
+            List<WooCommerceAttributeDTO> dtoAttributes = new ArrayList<>();
+            for (Map.Entry<String, String> entry : entityAttributes.entrySet()) {
+                WooCommerceAttributeDTO attrDto = new WooCommerceAttributeDTO();
+                attrDto.setName(entry.getKey()); // El nombre del atributo es la clave del mapa
+
+                // El valor del mapa es un String con opciones separadas por coma (asumiendo)
+                // Lo dividimos para crear la lista de opciones del DTO
+                String optionsString = entry.getValue();
+                if (optionsString != null && !optionsString.isEmpty()) {
+                    // Dividir por coma y espacio opcional alrededor
+                    attrDto.setOptions(List.of(optionsString.split(",\\s*")));
+                } else {
+                    attrDto.setOptions(new ArrayList<>()); // Lista vacía si no hay opciones
+                }
+
+                // Otros campos de WooCommerceAttributeDTO (id, position, visible, variation)
+                // no están en el Map de la entidad, así que quedarán null o con
+                // valores por defecto a menos que los obtengas de otra fuente.
+                // Por ejemplo:
+                // attrDto.setId(0); // O algún valor por defecto/lógica si es necesario
+                // attrDto.setPosition(0);
+                // attrDto.setVisible(true); // Asumiendo que son visibles
+                // attrDto.setVariation(false); // Asumiendo que no son de variación
+
+                dtoAttributes.add(attrDto);
+            }
+            dto.setAttributes(dtoAttributes);
+        } else {
+            dto.setAttributes(new ArrayList<>()); // Devolver lista vacía si no hay atributos
+        }
+        // --- FIN: Mapeo de Atributos ---
+
 
         if (product.getDimensions() != null && !product.getDimensions().isEmpty() && product.getDimensions().contains(" x ")) {
             String[] parts = product.getDimensions().split(" x ");
