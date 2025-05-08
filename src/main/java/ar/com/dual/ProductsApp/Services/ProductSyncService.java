@@ -1,18 +1,21 @@
 package ar.com.dual.ProductsApp.Services;
 
 import ar.com.dual.ProductsApp.Model.*;
-import ar.com.dual.ProductsApp.Repository.CategoryRepository;
-import ar.com.dual.ProductsApp.Repository.ProductImageRepository;
-import ar.com.dual.ProductsApp.Repository.ProductRepository;
+import ar.com.dual.ProductsApp.Repository.*; // Importar el nuevo repositorio
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Scheduled; // Importar
+import org.springframework.stereotype.Service;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Transactional; // Mantener para saveProductsAndRelations
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime; // Usar LocalDateTime
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
@@ -26,14 +29,54 @@ public class ProductSyncService {
     private final ProductRepository productRepository;
     private final CategoryRepository categoryRepository;
     private final ProductImageRepository productImageRepository;
+    private final SyncLogRecordRepository syncLogRecordRepository; // Inyectar el nuevo repositorio
+
+    /**
+     * Ejecuta la sincronización completa de productos de forma programada.
+     * El intervalo y el retraso inicial son configurables.
+     */
+    @Scheduled(
+            fixedRateString = "${app.sync.full.scheduled.fixed-rate:86400000}", // 24 horas por defecto (24 * 60 * 60 * 1000)
+            initialDelayString = "${app.sync.full.scheduled.initial-delay:300000}" // 5 minutos por defecto después del inicio
+    )
+    public void scheduledFullSynchronization() {
+        log.info("INICIANDO Sincronización COMPLETA PROGRAMADA de productos...");
+        fullSynchronization() // Llama a tu método de sincronización completa existente
+                .thenAccept(result -> {
+                    if (result.isSuccess()) {
+                        log.info("✅ Sincronización COMPLETA PROGRAMADA finalizada exitosamente. Resultado: {}", result);
+                    } else {
+                        log.error("❌ Falló la sincronización COMPLETA PROGRAMADA. Error: {}", result.getErrorMessage());
+                    }
+                })
+                .exceptionally(ex -> {
+                    log.error("❌ Excepción no controlada durante la sincronización COMPLETA PROGRAMADA.", ex);
+                    // Aquí podrías querer actualizar el SyncLogRecord a FAILED si tienes acceso a él
+                    // o si fullSynchronization() ya lo hace en su propio exceptionally.
+                    return null; // Necesario para el exceptionally
+                });
+    }
 
     @Async
-    @Transactional
     public CompletableFuture<SyncResult> fullSynchronization() {
         log.info("Iniciando sincronización completa de productos...");
-        SyncResult result = new SyncResult();
-        long startTime = System.currentTimeMillis();
+        SyncResult result = new SyncResult(); // Sigue siendo útil para el resultado inmediato
+        long startTimeMillis = System.currentTimeMillis();
 
+        // --- Inicio: Crear y guardar registro de log inicial ---
+        SyncLogRecord currentSyncRecord = new SyncLogRecord(LocalDateTime.now(), SyncStatus.STARTED);
+        try {
+            // Guardamos inmediatamente para tener registro del intento
+            currentSyncRecord = syncLogRecordRepository.save(currentSyncRecord);
+            log.info("Registro de sincronización iniciado con ID: {}", currentSyncRecord.getId());
+        } catch (Exception logEx) {
+            log.error("¡Error CRÍTICO! No se pudo guardar el registro inicial de sincronización.", logEx);
+            // Decidir si continuar o fallar inmediatamente. Fallar es más seguro.
+            result.setSuccess(false);
+            result.setErrorMessage("Error al iniciar el log de sincronización: " + logEx.getMessage());
+            return CompletableFuture.failedFuture(new SyncFailedException("Error al iniciar log", logEx));
+        }
+        // --- Fin: Crear y guardar registro de log inicial ---
 
         try {
             // 1. Obtener productos de WooCommerce
@@ -42,31 +85,36 @@ public class ProductSyncService {
                     .blockOptional()
                     .orElseThrow(() -> new SyncFailedException("No se pudieron obtener productos de WooCommerce"));
             result.setTotalProducts(productDTOs.size());
+            currentSyncRecord.setTotalProductsFetched(productDTOs.size()); // Actualizar log record
 
             // 2. Procesar y convertir productos
             List<Product> productsToSave = new ArrayList<>();
             for (ProductDTO dto : productDTOs) {
                 try {
-                    //log.info("Procesando producto con ID: {}", dto.getId());
-                    //log.info("Categorías del producto {}: {}", dto.getId(), dto.getCategories());
                     Product product = convertProductDTOToEntity(dto);
                     productsToSave.add(product);
                     result.incrementProcessed();
                 } catch (Exception e) {
                     log.error("Error procesando producto {}: {}", dto.getId(), e.getMessage());
+                    // No incrementar 'processed' si falla la conversión
                 }
             }
+            currentSyncRecord.setProcessedProducts(result.getProcessed()); // Actualizar log record
 
-            // 3. Guardar en base de datos
+            // 3. Guardar en base de datos (este método sigue siendo transaccional)
             saveProductsAndRelations(productsToSave, result);
+            currentSyncRecord.setSavedProducts(result.getSavedProducts()); // Actualizar log record
 
             // 4. Resultado exitoso
-            return prepareSuccessfulResult(result, startTime);
+            return prepareSuccessfulResult(result, currentSyncRecord, startTimeMillis); // Pasar el log record
         } catch (Exception e) {
-            return handleSyncError(result, e);
+            // Pasar el log record para actualizarlo con el error
+            return handleSyncError(result, currentSyncRecord, e);
         }
     }
 
+    // --- Métodos convertProductDTOToEntity, processProductImages, etc. (SIN CAMBIOS) ---
+    // ... (tu código existente para estos métodos) ...
     private Product convertProductDTOToEntity(ProductDTO dto) {
         Product product = new Product();
 
@@ -78,7 +126,7 @@ public class ProductSyncService {
         product.setSku(dto.getSku());
         product.setStatus(dto.getStatus());
         product.setGlobal_unique_id(dto.getGlobal_unique_id());
-        log.info("Gtin-DTO: " + product.getGlobal_unique_id());
+        //log.info("Gtin-DTO: " + product.getGlobal_unique_id());
 
         //  CORRECCIÓN DEFINITIVA PARA PERMALINK
         product.setProductLink(dto.getPermalink());
@@ -92,9 +140,9 @@ public class ProductSyncService {
             product.setAttributes(productAttributesMap);
         }
 
-        log.info("Mapeando globalUniqueId: {}", dto.getGlobal_unique_id());
+        //log.info("Mapeando globalUniqueId: {}", dto.getGlobal_unique_id());
         //log.info("Mapeando productLink: {}", dto.getPermalink());
-        log.info("Mapeando atributos: {}", dto.getAttributes());
+        //log.info("Mapeando atributos: {}", dto.getAttributes());
 
         // Precios
         product.setPrice(parseSafeBigDecimal(dto.getPrice()));
@@ -256,42 +304,37 @@ public class ProductSyncService {
         log.warn("Tipo de categoría no soportado: {}", categoryObj.getClass());
         return null;
     }
+    // --- Fin Métodos sin cambios ---
 
-    private void saveProductsAndRelations(List<Product> products, SyncResult result) {
+    @Transactional // Mantenemos la transacción para el guardado en bloque
+    protected void saveProductsAndRelations(List<Product> products, SyncResult result) {
         try {
-            // Primero guardar categorías
+            // Guardar categorías e imágenes primero (sin cambios)
             Set<Category> allCategories = products.stream()
                     .filter(p -> p.getCategories() != null)
                     .flatMap(p -> p.getCategories().stream())
                     .collect(Collectors.toSet());
-            //log.info("Número de categorías a guardar: {}", allCategories.size());
             categoryRepository.saveAll(allCategories);
 
-            // Guardar o actualizar imágenes
             Set<ProductImage> allImages = products.stream()
                     .filter(p -> p.getImages() != null)
                     .flatMap(p -> p.getImages().stream())
                     .collect(Collectors.toSet());
-            //log.info("Número de imágenes a guardar/actualizar: {}", allImages.size());
             productImageRepository.saveAll(allImages);
 
-            // Guardar productos (JPA will handle the ManyToMany relationships)
+            // Borrar y guardar productos (sin cambios)
             productRepository.deleteAllInBatch();
-            for (Product product : products) {
-                log.info("Verificando antes de guardar - Producto ID: {}, Global Unique ID: {}", product.getId(), product.getGlobal_unique_id());
-                // Esto dentro del bucle donde preparas cada 'product' antes de añadirlo a la lista 'products'
-            }
-
             List<Product> savedProducts = productRepository.saveAll(products);
-            result.setSavedProducts(savedProducts.size());
+            result.setSavedProducts(savedProducts.size()); // Actualizar el resultado temporal
 
         } catch (Exception e) {
-            log.error("Error al guardar productos: {}", e.getMessage());
-            throw new SyncFailedException("Error al guardar productos", e);
+            log.error("Error al guardar productos y relaciones: {}", e.getMessage(), e); // Loguear stack trace
+            throw new SyncFailedException("Error al guardar productos", e); // Relanzar para que lo capture el handler principal
         }
     }
 
-    // Métodos auxiliares de parseo seguro
+    // --- Métodos auxiliares de parseo seguro (SIN CAMBIOS) ---
+    // ... (tu código existente para estos métodos) ...
     private String getSafeString(Map<?, ?> map, String key) {
         Object value = map.get(key);
         return value != null ? value.toString() : null;
@@ -325,24 +368,53 @@ public class ProductSyncService {
             return null;
         }
     }
+    // --- Fin Métodos auxiliares ---
 
-    // Métodos para manejo de resultados (sin cambios)
-    private CompletableFuture<SyncResult> prepareSuccessfulResult(SyncResult result, long startTime) {
-        long duration = System.currentTimeMillis() - startTime;
+    // --- Métodos para manejo de resultados (MODIFICADOS) ---
+    private CompletableFuture<SyncResult> prepareSuccessfulResult(SyncResult result, SyncLogRecord syncRecord, long startTimeMillis) {
+        long duration = System.currentTimeMillis() - startTimeMillis;
         result.setSuccess(true);
         result.setDuration(duration);
+
+        // Actualizar el registro de log persistente
+        syncRecord.setEndTime(LocalDateTime.now());
+        syncRecord.setStatus(SyncStatus.COMPLETED);
+        // Los contadores ya se actualizaron antes
+        try {
+            syncLogRecordRepository.save(syncRecord); // Guardar el estado final
+            log.info("Registro de sincronización ID {} actualizado a COMPLETED.", syncRecord.getId());
+        } catch (Exception logEx) {
+            log.error("Error al actualizar el registro de sincronización ID {} a COMPLETED.", syncRecord.getId(), logEx);
+            // La sincronización fue exitosa, pero el log final falló. Loguear pero no fallar el Future.
+        }
+
         log.info("Sincronización completada en {} ms. Productos: {}", duration, result);
-        return CompletableFuture.completedFuture(result);
+        return CompletableFuture.completedFuture(result); // Devolver el resultado temporal
     }
 
-    private CompletableFuture<SyncResult> handleSyncError(SyncResult result, Exception e) {
+    private CompletableFuture<SyncResult> handleSyncError(SyncResult result, SyncLogRecord syncRecord, Exception e) {
         log.error("Error en sincronización completa", e);
         result.setSuccess(false);
         result.setErrorMessage(e.getMessage());
-        return CompletableFuture.failedFuture(e);
+
+        // Actualizar el registro de log persistente con el error
+        syncRecord.setEndTime(LocalDateTime.now());
+        syncRecord.setStatus(SyncStatus.FAILED);
+        syncRecord.setErrorMessage(e.getMessage() != null ? e.getMessage().substring(0, Math.min(e.getMessage().length(), 1000)) : "Error desconocido"); // Truncar si es necesario
+        // Los contadores se quedan con los valores que tenían antes del error
+        try {
+            syncLogRecordRepository.save(syncRecord); // Guardar el estado final de error
+            log.info("Registro de sincronización ID {} actualizado a FAILED.", syncRecord.getId());
+        } catch (Exception logEx) {
+            log.error("Error al actualizar el registro de sincronización ID {} a FAILED.", syncRecord.getId(), logEx);
+            // Loguear el error del log, pero el Future ya va a fallar por el error original 'e'.
+        }
+
+        // Devolver el Future fallido con la excepción original
+        return CompletableFuture.failedFuture(e instanceof SyncFailedException ? e : new SyncFailedException(e.getMessage(), e));
     }
 
-    // Clases internas (sin cambios)
+    // --- Clases internas (SyncResult, SyncFailedException - SIN CAMBIOS) ---
     @Getter
     public static class SyncResult {
         @Setter
@@ -371,4 +443,5 @@ public class ProductSyncService {
         public SyncFailedException(String message) { super(message); }
         public SyncFailedException(String message, Throwable cause) { super(message, cause); }
     }
+    // --- Fin Clases internas ---
 }

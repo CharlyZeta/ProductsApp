@@ -2,20 +2,27 @@ package ar.com.dual.ProductsApp.Controllers;
 
 import ar.com.dual.ProductsApp.Model.ProductDTO;
 import ar.com.dual.ProductsApp.Services.ProductService;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 @RestController
 @RequestMapping("/api/products")
 public class ProductController {
 
-    @Autowired
-    private ProductService productService;
+    private static final Logger log = LoggerFactory.getLogger(ProductController.class);
+
+    private final ProductService productService;
+
+    public ProductController(ProductService productService) {
+        this.productService = productService;
+    }
 
     @GetMapping
     public ResponseEntity<List<ProductDTO>> getAllProducts() {
@@ -27,6 +34,23 @@ public class ProductController {
         Optional<ProductDTO> productDTO = productService.getProductById(id);
         return productDTO.map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
+    }
+
+    /**
+     * Endpoint para obtener los filtros disponibles basados en los atributos de los productos.
+     * Devuelve un mapa con nombres de atributos como claves y listas de opciones únicas como valores.
+     * @return ResponseEntity con el mapa de filtros o error si ocurre un problema.
+     */
+    @GetMapping("/filters") // /api/products/filters
+    public ResponseEntity<Map<String, List<String>>> getAvailableFilters() {
+        try {
+            Map<String, List<String>> filters = productService.getAvailableFilters();
+            return ResponseEntity.ok(filters);
+        } catch (Exception e) {
+
+            log.error("Error al obtener filtros disponibles{}", e.getMessage());
+            return ResponseEntity.internalServerError().build(); // Devuelve 500 Internal Server Error
+        }
     }
 
     @PostMapping
