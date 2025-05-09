@@ -4,7 +4,6 @@ import ar.com.dual.ProductsApp.Model.*;
 import ar.com.dual.ProductsApp.Repository.ProductRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,10 +17,13 @@ import java.util.stream.Collectors;
 @Service
 public class ProductService {
 
-    @Autowired
-    private ProductRepository productRepository;
+    private final ProductRepository productRepository;
 
     private static final Logger log = LoggerFactory.getLogger(ProductService.class);
+
+    public ProductService(ProductRepository productRepository) {
+        this.productRepository = productRepository;
+    }
 
 
     public List<ProductDTO> getAllProducts() {
@@ -71,10 +73,12 @@ public class ProductService {
         dto.setSku(product.getSku());
         dto.setStock_status(product.getStockStatus());
         dto.setWeight(String.valueOf(product.getWeight()));
-        // Corrección: No necesitas String.valueOf si los campos ya son String en la entidad
         dto.setPermalink(product.getProductLink());
         dto.setGlobal_unique_id(product.getGlobal_unique_id());
-        dto.setStatus(product.getStatus());
+        dto.setStockQuantity(product.getStockQuantity());
+
+
+        //dto.setStatus(product.getStatus());
         // --- INICIO: Mapeo de Atributos ---
         Map<String, String> entityAttributes = product.getAttributes();
         if (entityAttributes != null && !entityAttributes.isEmpty()) {
@@ -156,10 +160,9 @@ public class ProductService {
     }
 
     private Product convertToEntity(ProductDTO dto) {
-        if (dto == null) return null; // Añadir chequeo de nulidad
+        if (dto == null) return null;
         Product product = new Product();
-        // Si es una actualización, podríamos querer buscar el producto existente primero
-        // pero para la conversión simple, está bien así si el ID viene en el DTO.
+
         product.setId(dto.getId());
         product.setName(dto.getName());
         product.setDescription(dto.getDescription());
@@ -169,6 +172,8 @@ public class ProductService {
         product.setStatus(dto.getStatus()); // Añadido mapeo de status
         product.setProductLink(dto.getPermalink()); // Mapear permalink a productLink
         product.setGlobal_unique_id(dto.getGlobal_unique_id()); // Mapear global_unique_id
+        product.setStockQuantity(dto.getStockQuantity());
+        product.setProductLink(dto.getPermalink());
 
         try {
             // Asegurarse que dto.getWeight() no sea null antes de parsear
@@ -204,9 +209,9 @@ public class ProductService {
             // Esto es más complejo, necesitarías buscar las Category por ID o crear nuevas
             // Dejamos pendiente esta lógica compleja o asumimos que no se actualizan por aquí
             log.warn("La conversión de CategoryDTO a Category en convertToEntity no está implementada completamente.");
-            product.setCategories(new ArrayList<Category>()); // Inicializar vacío por ahora
+            product.setCategories(new ArrayList<>()); // Inicializar vacío por ahora
         } else {
-            product.setCategories(new ArrayList<Category>());
+            product.setCategories(new ArrayList<>());
         }
 
         // Mapeo de Atributos (requiere convertir List<WooCommerceAttributeDTO> a Map<String, String>)

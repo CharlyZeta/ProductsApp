@@ -40,10 +40,12 @@ public class Product {
 
     private String status;
 
-    @ElementCollection
+    @JsonProperty("stock_quantity")
+    private Integer stockQuantity;
+
+    @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "product_attributes", joinColumns = @JoinColumn(name = "product_id"))
     @MapKeyColumn(name = "attribute_name")
-
     @Column(name = "attribute_value")
     private Map<String, String> attributes = new HashMap<>();
 

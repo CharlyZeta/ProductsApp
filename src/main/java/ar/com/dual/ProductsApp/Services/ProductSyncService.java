@@ -113,8 +113,7 @@ public class ProductSyncService {
         }
     }
 
-    // --- Métodos convertProductDTOToEntity, processProductImages, etc. (SIN CAMBIOS) ---
-    // ... (tu código existente para estos métodos) ...
+
     private Product convertProductDTOToEntity(ProductDTO dto) {
         Product product = new Product();
 
@@ -126,9 +125,7 @@ public class ProductSyncService {
         product.setSku(dto.getSku());
         product.setStatus(dto.getStatus());
         product.setGlobal_unique_id(dto.getGlobal_unique_id());
-        //log.info("Gtin-DTO: " + product.getGlobal_unique_id());
 
-        //  CORRECCIÓN DEFINITIVA PARA PERMALINK
         product.setProductLink(dto.getPermalink());
 
         // Procesar atributos
@@ -140,10 +137,6 @@ public class ProductSyncService {
             product.setAttributes(productAttributesMap);
         }
 
-        //log.info("Mapeando globalUniqueId: {}", dto.getGlobal_unique_id());
-        //log.info("Mapeando productLink: {}", dto.getPermalink());
-        //log.info("Mapeando atributos: {}", dto.getAttributes());
-
         // Precios
         product.setPrice(parseSafeBigDecimal(dto.getPrice()));
         product.setRegularPrice(parseSafeBigDecimal(dto.getRegular_price()));
@@ -151,9 +144,12 @@ public class ProductSyncService {
 
         // Inventario
         product.setStockStatus(dto.getStock_status());
-        product.setWeight(parseSafeDouble(dto.getWeight()));
+        product.setStockQuantity(dto.getStockQuantity());
+//        log.info("Producto: {} - {} unidades", product.getId(), product.getStockQuantity());
+
 
         // Dimensiones
+        product.setWeight(parseSafeDouble(dto.getWeight()));
         if (dto.getDimensions() != null) {
             product.setDimensions(dto.getDimensions().getFormattedDimensions());
         }

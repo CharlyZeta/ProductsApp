@@ -21,6 +21,9 @@ public class ProductDTO {
     private String stock_status;
     private String status;
 
+    @JsonProperty("stock_quantity")
+    private Integer stockQuantity;
+
     private List<WooCommerceAttributeDTO> attributes;
 
     private WooCommerceLinksDTO _links;
