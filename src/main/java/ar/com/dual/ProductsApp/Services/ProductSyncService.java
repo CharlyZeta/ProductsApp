@@ -1,21 +1,18 @@
 package ar.com.dual.ProductsApp.Services;
 
 import ar.com.dual.ProductsApp.Model.*;
-import ar.com.dual.ProductsApp.Repository.*; // Importar el nuevo repositorio
+import ar.com.dual.ProductsApp.Repository.*;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.scheduling.annotation.Scheduled; // Importar
+
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.scheduling.annotation.Async;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional; // Mantener para saveProductsAndRelations
-
+import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
-import java.time.LocalDateTime; // Usar LocalDateTime
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
@@ -29,15 +26,11 @@ public class ProductSyncService {
     private final ProductRepository productRepository;
     private final CategoryRepository categoryRepository;
     private final ProductImageRepository productImageRepository;
-    private final SyncLogRecordRepository syncLogRecordRepository; // Inyectar el nuevo repositorio
+    private final SyncLogRecordRepository syncLogRecordRepository;
 
-    /**
-     * Ejecuta la sincronización completa de productos de forma programada.
-     * El intervalo y el retraso inicial son configurables.
-     */
     @Scheduled(
-            fixedRateString = "${app.sync.full.scheduled.fixed-rate:86400000}", // 24 horas por defecto (24 * 60 * 60 * 1000)
-            initialDelayString = "${app.sync.full.scheduled.initial-delay:300000}" // 5 minutos por defecto después del inicio
+            fixedRateString = "${app.sync.full.scheduled.fixed-rate:86400000}", // 24 horas por defecto
+            initialDelayString = "${app.sync.full.scheduled.initial-delay:300000}" // 5 minutos por defecto
     )
     public void scheduledFullSynchronization() {
         log.info("INICIANDO Sincronización COMPLETA PROGRAMADA de productos...");
@@ -51,8 +44,6 @@ public class ProductSyncService {
                 })
                 .exceptionally(ex -> {
                     log.error("❌ Excepción no controlada durante la sincronización COMPLETA PROGRAMADA.", ex);
-                    // Aquí podrías querer actualizar el SyncLogRecord a FAILED si tienes acceso a él
-                    // o si fullSynchronization() ya lo hace en su propio exceptionally.
                     return null; // Necesario para el exceptionally
                 });
     }
@@ -60,64 +51,55 @@ public class ProductSyncService {
     @Async
     public CompletableFuture<SyncResult> fullSynchronization() {
         log.info("Iniciando sincronización completa de productos...");
-        SyncResult result = new SyncResult(); // Sigue siendo útil para el resultado inmediato
+        SyncResult result = new SyncResult();
         long startTimeMillis = System.currentTimeMillis();
 
-        // --- Inicio: Crear y guardar registro de log inicial ---
+        Map<Long, ProductImage> imageCache = new HashMap<>();
+        Map<Long, Category> categoryCache = new HashMap<>();
+
         SyncLogRecord currentSyncRecord = new SyncLogRecord(LocalDateTime.now(), SyncStatus.STARTED);
         try {
-            // Guardamos inmediatamente para tener registro del intento
             currentSyncRecord = syncLogRecordRepository.save(currentSyncRecord);
             log.info("Registro de sincronización iniciado con ID: {}", currentSyncRecord.getId());
         } catch (Exception logEx) {
             log.error("¡Error CRÍTICO! No se pudo guardar el registro inicial de sincronización.", logEx);
-            // Decidir si continuar o fallar inmediatamente. Fallar es más seguro.
             result.setSuccess(false);
             result.setErrorMessage("Error al iniciar el log de sincronización: " + logEx.getMessage());
             return CompletableFuture.failedFuture(new SyncFailedException("Error al iniciar log", logEx));
         }
-        // --- Fin: Crear y guardar registro de log inicial ---
 
         try {
-            // 1. Obtener productos de WooCommerce
             List<ProductDTO> productDTOs = wooCommerceService.getAllProducts()
                     .collectList()
                     .blockOptional()
-                    .orElseThrow(() -> new SyncFailedException("No se pudieron obtener productos de WooCommerce"));
+                    .orElseThrow(() -> new SyncFailedException("No se pudieron obtener productos de WooCommerce o la lista está vacía"));
             result.setTotalProducts(productDTOs.size());
-            currentSyncRecord.setTotalProductsFetched(productDTOs.size()); // Actualizar log record
+            currentSyncRecord.setTotalProductsFetched(productDTOs.size());
 
-            // 2. Procesar y convertir productos
             List<Product> productsToSave = new ArrayList<>();
             for (ProductDTO dto : productDTOs) {
                 try {
-                    Product product = convertProductDTOToEntity(dto);
+                    Product product = convertProductDTOToEntity(dto, imageCache, categoryCache);
                     productsToSave.add(product);
                     result.incrementProcessed();
                 } catch (Exception e) {
-                    log.error("Error procesando producto {}: {}", dto.getId(), e.getMessage());
-                    // No incrementar 'processed' si falla la conversión
+                    log.error("Error procesando producto DTO ID {}: {}", dto.getId(), e.getMessage(), e);
                 }
             }
-            currentSyncRecord.setProcessedProducts(result.getProcessed()); // Actualizar log record
+            currentSyncRecord.setProcessedProducts(result.getProcessed());
 
-            // 3. Guardar en base de datos (este método sigue siendo transaccional)
             saveProductsAndRelations(productsToSave, result);
-            currentSyncRecord.setSavedProducts(result.getSavedProducts()); // Actualizar log record
+            currentSyncRecord.setSavedProducts(result.getSavedProducts());
 
-            // 4. Resultado exitoso
-            return prepareSuccessfulResult(result, currentSyncRecord, startTimeMillis); // Pasar el log record
+            return prepareSuccessfulResult(result, currentSyncRecord, startTimeMillis);
         } catch (Exception e) {
-            // Pasar el log record para actualizarlo con el error
             return handleSyncError(result, currentSyncRecord, e);
         }
     }
 
-
-    private Product convertProductDTOToEntity(ProductDTO dto) {
+    private Product convertProductDTOToEntity(ProductDTO dto, Map<Long, ProductImage> imageCache, Map<Long, Category> categoryCache) {
         Product product = new Product();
 
-        // Información básica
         product.setId(dto.getId());
         product.setName(dto.getName());
         product.setDescription(dto.getDescription());
@@ -125,212 +107,278 @@ public class ProductSyncService {
         product.setSku(dto.getSku());
         product.setStatus(dto.getStatus());
         product.setGlobal_unique_id(dto.getGlobal_unique_id());
-
         product.setProductLink(dto.getPermalink());
 
-        // Procesar atributos
         if (dto.getAttributes() != null) {
             Map<String, String> productAttributesMap = new HashMap<>();
             for (WooCommerceAttributeDTO attributeDTO : dto.getAttributes()) {
-                productAttributesMap.put(attributeDTO.getName(), String.join(", ", attributeDTO.getOptions()));
+                if (attributeDTO.getName() != null && attributeDTO.getOptions() != null) {
+                    productAttributesMap.put(attributeDTO.getName(), String.join(", ", attributeDTO.getOptions()));
+                }
             }
             product.setAttributes(productAttributesMap);
         }
 
-        // Precios
         product.setPrice(parseSafeBigDecimal(dto.getPrice()));
         product.setRegularPrice(parseSafeBigDecimal(dto.getRegular_price()));
         product.setSalePrice(parseSafeBigDecimal(dto.getSale_price()));
 
-        // Inventario
         product.setStockStatus(dto.getStock_status());
         product.setStockQuantity(dto.getStockQuantity());
-//        log.info("Producto: {} - {} unidades", product.getId(), product.getStockQuantity());
 
-
-        // Dimensiones
         product.setWeight(parseSafeDouble(dto.getWeight()));
         if (dto.getDimensions() != null) {
             product.setDimensions(dto.getDimensions().getFormattedDimensions());
         }
 
-        // Procesar imágenes
-        processProductImages(dto, product);
-
-        // Procesar categorías
-        processProductCategories(dto, product);
+        processProductImages(dto, product, imageCache);
+        processProductCategories(dto, product, categoryCache);
 
         return product;
     }
 
-
-    private void processProductImages(ProductDTO dto, Product product) {
+    private void processProductImages(ProductDTO dto, Product product, Map<Long, ProductImage> imageCache) {
         if (dto.getImages() == null || dto.getImages().isEmpty()) {
+            product.setImages(new ArrayList<>());
             return;
         }
 
-        //log.info("Producto ID {}: {} imágenes encontradas en DTO", dto.getId(), dto.getImages().size());
-        for (Object imgObj : dto.getImages()) {
+        List<ProductImage> processedImages = new ArrayList<>();
+        // Iterar usando un índice para saber cuál es la primera imagen del array del DTO
+        for (int i = 0; i < dto.getImages().size(); i++) {
+            Object imgObj = dto.getImages().get(i);
             try {
-                //log.info("Producto ID {}: Procesando imagen: {}", dto.getId(), imgObj);
-                ProductImage image = convertToProductImage(imgObj);
-                if (image != null && !product.getImages().contains(image)) {
-                    //log.info("Producto ID {}: Imagen convertida: {}", dto.getId(), image);
-                    product.getImages().add(image);
-                } else {
-                    //log.warn("Producto ID {}: No se pudo convertir la imagen o ya existe", dto.getId(), imgObj);
+                ProductImage imageEntity = convertToProductImage(imgObj, imageCache);
+                if (imageEntity != null) {
+                    // Establecer isPrimary basado en el índice del array del DTO
+                    // La primera imagen (índice 0) es la primaria.
+                    imageEntity.setIsPrimary(i == 0);
+
+                    // Asignar el índice del array como 'position' si el campo 'position'
+                    // no fue poblado desde el JSON (es decir, si es null).
+                    // Si ya tiene un valor (del JSON), lo respetamos.
+                    if (imageEntity.getPosition() == null) {
+                        imageEntity.setPosition(i);
+                    }
+                    // Si quisieras que el índice del array SIEMPRE sobreescriba la posición del JSON:
+                    // imageEntity.setPosition(i);
+
+                    if (!processedImages.contains(imageEntity)) { // Evitar duplicados en la lista del producto
+                        processedImages.add(imageEntity);
+                    }
                 }
             } catch (Exception e) {
-                //log.error("Error procesando imagen para producto {}: {}", dto.getId(), e.getMessage());
+                log.error("Error procesando imagen (índice {}) para producto DTO ID {}: {}", i, dto.getId(), e.getMessage(), e);
             }
         }
-        //log.info("Producto ID {}: Lista de imágenes asociadas: {}", dto.getId(), product.getImages());
-    }
 
-    private ProductImage convertToProductImage(Object imageObj) {
-        if (imageObj instanceof ProductImage existingImage) {
-            //log.info("Imagen ya es instancia de ProductImage: {}", existingImage);
-            // Buscar si ya existe en la base por su src
-            return productImageRepository.findBySrc(existingImage.getSrc())
-                    .orElseGet(() -> {
-                        // Si no existe, guardar la instancia recibida
-                        //log.info("Guardando nueva imagen desde instancia recibida: {}", existingImage);
-                        return productImageRepository.save(existingImage);
-                    });
+        // Opcional: Verificar si alguna imagen quedó como primaria (debería ser la de índice 0 si hay imágenes)
+        boolean primaryActuallySet = processedImages.stream().anyMatch(img -> Boolean.TRUE.equals(img.getIsPrimary()));
+        if (!processedImages.isEmpty() && !primaryActuallySet) {
+            log.warn("Producto ID {}: Después del procesamiento, ninguna imagen fue marcada como primaria. Esto es inesperado si hay imágenes.", product.getId());
+            // Como un fallback muy defensivo, podrías marcar la primera de la lista procesada:
+            // if (!processedImages.isEmpty()) { processedImages.get(0).setIsPrimary(true); }
+        } else if (primaryActuallySet) {
+            long primaryCount = processedImages.stream().filter(img -> Boolean.TRUE.equals(img.getIsPrimary())).count();
+            if (primaryCount > 1) {
+                log.warn("Producto ID {}: Múltiples imágenes ({}) marcadas como primarias. Revisar lógica, solo la de índice 0 debería serlo.", product.getId(), primaryCount);
+            } else if (primaryCount == 1) {
+                log.trace("Producto ID {}: Una imagen marcada como primaria correctamente.", product.getId());
+            }
         }
 
-        if (imageObj instanceof Map<?, ?> imageMap) {
-            Long id = parseSafeLong(imageMap.get("id"));
-            String src = getSafeString(imageMap, "src");
-            String alt = getSafeString(imageMap, "alt");
-            if (src == null) return null;
+        // Ordenar las imágenes por el campo 'position' antes de asignarlas al producto
+        // Esto es bueno para la consistencia si se accede a la lista de imágenes directamente.
+        // Usamos Comparator.nullsLast para manejar el caso (aunque no debería ser null ahora).
+        processedImages.sort(Comparator.comparing(ProductImage::getPosition, Comparator.nullsLast(Comparator.naturalOrder())));
 
-            //log.info("Buscando imagen por src desde Map: {}", src);
-            return productImageRepository.findBySrc(src)
-                    .orElseGet(() -> {
-                        ProductImage newImage = new ProductImage();
-                        newImage.setId(id); // Keep the id from WooCommerce
-                        newImage.setSrc(src);
-                        newImage.setName(getSafeString(imageMap, "name"));
-                        newImage.setAlt(alt);
-                        //log.info("Guardando nueva imagen desde Map: {}", newImage);
-                        return productImageRepository.save(newImage);
-                    });
-        }
-
-        log.warn("Tipo de imagen no soportado: {}", imageObj.getClass());
-        return null;
+        product.setImages(processedImages);
     }
 
-    private void processProductCategories(ProductDTO dto, Product product) {
+    private ProductImage convertToProductImage(Object imageObj, Map<Long, ProductImage> imageCache) {
+        Long imageId = null;
+        String src = null;
+        String name = null;
+        String alt = null;
+        Integer position = null; // Se intentará leer del JSON
+        Object rawPosition = null; // Para logging
+
+        if (imageObj instanceof ProductImage dtoImage) {
+            imageId = dtoImage.getId();
+            src = dtoImage.getSrc();
+            name = dtoImage.getName();
+            alt = dtoImage.getAlt();
+            position = dtoImage.getPosition(); // Jackson debería haber poblado esto si ProductImage tiene @JsonProperty("position")
+            rawPosition = position;
+            log.trace("Image from DTO (ProductImage instance): id={}, src={}, name={}, alt={}, position={}", imageId, src, name, alt, position);
+        } else if (imageObj instanceof Map<?, ?> imageMap) {
+            imageId = parseSafeLong(imageMap.get("id"));
+            src = getSafeString(imageMap, "src");
+            name = getSafeString(imageMap, "name");
+            alt = getSafeString(imageMap, "alt");
+            rawPosition = imageMap.get("position");
+            position = parseSafeInteger(rawPosition);
+            log.trace("Image from DTO (Map instance): id={}, src={}, name={}, alt={}, rawPositionValue={}, parsedPosition={}", imageId, src, name, alt, rawPosition, position);
+        } else {
+            log.warn("Tipo de imagen no soportado en DTO: {}. Objeto: {}",
+                    (imageObj != null ? imageObj.getClass().getName() : "null"),
+                    imageObj);
+            return null;
+        }
+
+        if (src == null || src.trim().isEmpty()) {
+            log.warn("Imagen sin 'src' válida, se omitirá. Objeto original: {}", imageObj);
+            return null;
+        }
+
+        ProductImage imageEntity;
+
+        if (imageId != null && imageCache.containsKey(imageId)) {
+            imageEntity = imageCache.get(imageId);
+        } else {
+            Optional<ProductImage> foundBySrc = productImageRepository.findBySrc(src);
+            if (foundBySrc.isPresent() && foundBySrc.get().getId() != null && imageCache.containsKey(foundBySrc.get().getId())) {
+                imageEntity = imageCache.get(foundBySrc.get().getId());
+                if (imageId != null && !imageId.equals(imageEntity.getId())) {
+                    log.warn("Conflicto de ID para imagen con src {}. ID DTO: {}, ID encontrado por src: {}. Usando entidad con ID: {}",
+                            src, imageId, imageEntity.getId(), imageEntity.getId());
+                }
+            } else if (foundBySrc.isPresent()) {
+                imageEntity = foundBySrc.get();
+            } else {
+                imageEntity = new ProductImage();
+            }
+
+            if (imageId != null) {
+                imageEntity.setId(imageId);
+                if (!imageCache.containsKey(imageId)) {
+                    imageCache.put(imageId, imageEntity);
+                } else {
+                    imageEntity = imageCache.get(imageId);
+                }
+            } else if (imageEntity.getId() != null && !imageCache.containsKey(imageEntity.getId())) {
+                imageCache.put(imageEntity.getId(), imageEntity);
+            }
+        }
+
+        imageEntity.setSrc(src);
+        imageEntity.setName(name);
+        imageEntity.setAlt(alt);
+        imageEntity.setPosition(position); // Se guarda la posición leída del JSON (puede ser null)
+        // processProductImages se encargará de asignarle un valor si es null.
+        return imageEntity;
+    }
+
+    private void processProductCategories(ProductDTO dto, Product product, Map<Long, Category> categoryCache) {
         if (dto.getCategories() == null || dto.getCategories().isEmpty()) {
+            product.setCategories(new ArrayList<>());
             return;
         }
 
-        List<Category> categories = new ArrayList<>();
+        List<Category> resolvedCategories = new ArrayList<>();
         for (Object catObj : dto.getCategories()) {
             try {
-                //log.info("Procesando categoría: {}", catObj);
-                Category category = convertToCategory(catObj);
-                if (category != null && !categories.contains(category)) {
-                    categories.add(category);
+                Category categoryEntity = convertToCategory(catObj, categoryCache);
+                if (categoryEntity != null) {
+                    if (!resolvedCategories.contains(categoryEntity)) {
+                        resolvedCategories.add(categoryEntity);
+                    }
                 }
             } catch (Exception e) {
-                log.error("Error procesando categoría para producto {}: {}", dto.getId(), e.getMessage());
+                log.error("Error procesando categoría para producto DTO ID {}: {}", dto.getId(), e.getMessage(), e);
             }
         }
-        product.setCategories(categories);
+        product.setCategories(resolvedCategories);
     }
 
-    private Category convertToCategory(Object categoryObj) {
-        if (categoryObj instanceof Category) {
-            return (Category) categoryObj;
+    private Category convertToCategory(Object categoryObj, Map<Long, Category> categoryCache) {
+        Long categoryId;
+        String name = null;
+        String slug = null;
+
+        if (categoryObj instanceof CategoryDTO categoryDTO) {
+            categoryId = categoryDTO.getId();
+            name = categoryDTO.getName();
+            slug = categoryDTO.getSlug();
+        } else if (categoryObj instanceof Map<?, ?> categoryMap) {
+            categoryId = parseSafeLong(categoryMap.get("id"));
+            name = getSafeString(categoryMap, "name");
+            slug = getSafeString(categoryMap, "slug");
+        } else if (categoryObj instanceof Category existingEntity) {
+            categoryId = existingEntity.getId();
+            name = existingEntity.getName();
+            slug = existingEntity.getSlug();
+        } else {
+            categoryId = null; // Asegurar que categoryId sea null si no se puede determinar
+            log.warn("Tipo de categoría no soportado en DTO: {}", categoryObj != null ? categoryObj.getClass().getName() : "null");
+            return null;
         }
 
-        if (categoryObj instanceof CategoryDTO dto) {
-            Long id = dto.getId();
-            if (id == null) return null;
-
-            String name = dto.getName();
-            String slug = dto.getSlug();
-            if (name == null || slug == null) return null;
-
-            Category existingCategory = categoryRepository.findById(id).orElse(null);
-            if (existingCategory != null) {
-                if (!existingCategory.getName().equals(name) || !existingCategory.getSlug().equals(slug)) {
-                    existingCategory.setName(name);
-                    existingCategory.setSlug(slug);
-                    return categoryRepository.save(existingCategory);
-                }
-                return existingCategory;
-            } else {
-                Category newCategory = new Category();
-                newCategory.setId(id);
-                newCategory.setName(name);
-                newCategory.setSlug(slug);
-                return newCategory; // No guardar aquí, se guarda en batch después
-            }
+        if (categoryId == null) {
+            log.warn("Categoría sin ID, se omitirá. Objeto original: {}", categoryObj);
+            return null;
         }
 
-        if (categoryObj instanceof Map<?, ?> categoryMap) {
-            Long id = parseSafeLong(categoryMap.get("id"));
-            if (id == null) return null;
-
-            String name = getSafeString(categoryMap, "name");
-            String slug = getSafeString(categoryMap, "slug");
-            if (name == null || slug == null) return null;
-
-            Category existingCategory = categoryRepository.findById(id).orElse(null);
-            if (existingCategory != null) {
-                if (!existingCategory.getName().equals(name) || !existingCategory.getSlug().equals(slug)) {
-                    existingCategory.setName(name);
-                    existingCategory.setSlug(slug);
-                    return categoryRepository.save(existingCategory);
-                }
-                return existingCategory;
-            } else {
-                Category newCategory = new Category();
-                newCategory.setId(id);
-                newCategory.setName(name);
-                newCategory.setSlug(slug);
-                return newCategory; // No guardar aquí, se guarda en batch después
-            }
+        Category categoryEntity;
+        if (categoryCache.containsKey(categoryId)) {
+            categoryEntity = categoryCache.get(categoryId);
+        } else {
+            categoryEntity = categoryRepository.findById(categoryId)
+                    .orElseGet(() -> {
+                        Category newCat = new Category();
+                        newCat.setId(categoryId);
+                        return newCat;
+                    });
+            categoryCache.put(categoryId, categoryEntity);
         }
 
-        log.warn("Tipo de categoría no soportado: {}", categoryObj.getClass());
-        return null;
+        if (name != null) {
+            categoryEntity.setName(name);
+        }
+        if (slug != null) {
+            categoryEntity.setSlug(slug);
+        }
+        return categoryEntity;
     }
-    // --- Fin Métodos sin cambios ---
 
-    @Transactional // Mantenemos la transacción para el guardado en bloque
+    @Transactional
     protected void saveProductsAndRelations(List<Product> products, SyncResult result) {
         try {
-            // Guardar categorías e imágenes primero (sin cambios)
-            Set<Category> allCategories = products.stream()
+            Set<Category> allUniqueCategories = products.stream()
                     .filter(p -> p.getCategories() != null)
                     .flatMap(p -> p.getCategories().stream())
                     .collect(Collectors.toSet());
-            categoryRepository.saveAll(allCategories);
 
-            Set<ProductImage> allImages = products.stream()
+            if (!allUniqueCategories.isEmpty()) {
+                categoryRepository.saveAll(allUniqueCategories);
+                log.info("Guardadas/Actualizadas {} categorías únicas.", allUniqueCategories.size());
+            }
+
+            Set<ProductImage> allUniqueImages = products.stream()
                     .filter(p -> p.getImages() != null)
                     .flatMap(p -> p.getImages().stream())
                     .collect(Collectors.toSet());
-            productImageRepository.saveAll(allImages);
 
-            // Borrar y guardar productos (sin cambios)
+            if (!allUniqueImages.isEmpty()) {
+                log.debug("Intentando guardar {} imágenes únicas.", allUniqueImages.size());
+                for(ProductImage img : allUniqueImages) {
+                    // Loguear antes de guardar para ver el estado final de isPrimary y position
+                    log.trace("Guardando imagen: ID={}, src={}, isPrimary={}, position={}", img.getId(), img.getSrc(), img.getIsPrimary(), img.getPosition());
+                }
+                productImageRepository.saveAll(allUniqueImages);
+                log.info("Guardadas/Actualizadas {} imágenes únicas.", allUniqueImages.size());
+            }
+
             productRepository.deleteAllInBatch();
             List<Product> savedProducts = productRepository.saveAll(products);
-            result.setSavedProducts(savedProducts.size()); // Actualizar el resultado temporal
+            result.setSavedProducts(savedProducts.size());
 
         } catch (Exception e) {
-            log.error("Error al guardar productos y relaciones: {}", e.getMessage(), e); // Loguear stack trace
-            throw new SyncFailedException("Error al guardar productos", e); // Relanzar para que lo capture el handler principal
+            log.error("Error al guardar productos y relaciones: {}", e.getMessage(), e);
+            throw new SyncFailedException("Error al guardar productos", e);
         }
     }
 
-    // --- Métodos auxiliares de parseo seguro (SIN CAMBIOS) ---
-    // ... (tu código existente para estos métodos) ...
     private String getSafeString(Map<?, ?> map, String key) {
         Object value = map.get(key);
         return value != null ? value.toString() : null;
@@ -358,34 +406,49 @@ public class ProductSyncService {
 
     private Long parseSafeLong(Object value) {
         if (value == null) return null;
+        if (value instanceof Number num) {
+            return num.longValue();
+        }
         try {
             return Long.parseLong(value.toString());
         } catch (NumberFormatException e) {
+            log.warn("Valor Long inválido: '{}'", value);
             return null;
         }
     }
-    // --- Fin Métodos auxiliares ---
 
-    // --- Métodos para manejo de resultados (MODIFICADOS) ---
+    private Integer parseSafeInteger(Object value) {
+        if (value == null) return null;
+        if (value instanceof Integer intVal) {
+            return intVal;
+        }
+        if (value instanceof Number num) {
+            return num.intValue();
+        }
+        try {
+            return Integer.parseInt(value.toString());
+        } catch (NumberFormatException e) {
+            log.warn("Valor Integer inválido: '{}'", value); // Loguea si el parseo falla
+            return null;
+        }
+    }
+
     private CompletableFuture<SyncResult> prepareSuccessfulResult(SyncResult result, SyncLogRecord syncRecord, long startTimeMillis) {
         long duration = System.currentTimeMillis() - startTimeMillis;
         result.setSuccess(true);
         result.setDuration(duration);
 
-        // Actualizar el registro de log persistente
         syncRecord.setEndTime(LocalDateTime.now());
         syncRecord.setStatus(SyncStatus.COMPLETED);
-        // Los contadores ya se actualizaron antes
         try {
-            syncLogRecordRepository.save(syncRecord); // Guardar el estado final
+            syncLogRecordRepository.save(syncRecord);
             log.info("Registro de sincronización ID {} actualizado a COMPLETED.", syncRecord.getId());
         } catch (Exception logEx) {
             log.error("Error al actualizar el registro de sincronización ID {} a COMPLETED.", syncRecord.getId(), logEx);
-            // La sincronización fue exitosa, pero el log final falló. Loguear pero no fallar el Future.
         }
 
         log.info("Sincronización completada en {} ms. Productos: {}", duration, result);
-        return CompletableFuture.completedFuture(result); // Devolver el resultado temporal
+        return CompletableFuture.completedFuture(result);
     }
 
     private CompletableFuture<SyncResult> handleSyncError(SyncResult result, SyncLogRecord syncRecord, Exception e) {
@@ -393,24 +456,18 @@ public class ProductSyncService {
         result.setSuccess(false);
         result.setErrorMessage(e.getMessage());
 
-        // Actualizar el registro de log persistente con el error
         syncRecord.setEndTime(LocalDateTime.now());
         syncRecord.setStatus(SyncStatus.FAILED);
-        syncRecord.setErrorMessage(e.getMessage() != null ? e.getMessage().substring(0, Math.min(e.getMessage().length(), 1000)) : "Error desconocido"); // Truncar si es necesario
-        // Los contadores se quedan con los valores que tenían antes del error
+        syncRecord.setErrorMessage(e.getMessage() != null ? e.getMessage().substring(0, Math.min(e.getMessage().length(), 1000)) : "Error desconocido");
         try {
-            syncLogRecordRepository.save(syncRecord); // Guardar el estado final de error
+            syncLogRecordRepository.save(syncRecord);
             log.info("Registro de sincronización ID {} actualizado a FAILED.", syncRecord.getId());
         } catch (Exception logEx) {
             log.error("Error al actualizar el registro de sincronización ID {} a FAILED.", syncRecord.getId(), logEx);
-            // Loguear el error del log, pero el Future ya va a fallar por el error original 'e'.
         }
-
-        // Devolver el Future fallido con la excepción original
         return CompletableFuture.failedFuture(e instanceof SyncFailedException ? e : new SyncFailedException(e.getMessage(), e));
     }
 
-    // --- Clases internas (SyncResult, SyncFailedException - SIN CAMBIOS) ---
     @Getter
     public static class SyncResult {
         @Setter
@@ -439,5 +496,4 @@ public class ProductSyncService {
         public SyncFailedException(String message) { super(message); }
         public SyncFailedException(String message, Throwable cause) { super(message, cause); }
     }
-    // --- Fin Clases internas ---
 }

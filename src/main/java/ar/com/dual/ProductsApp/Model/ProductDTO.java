@@ -3,10 +3,15 @@ package ar.com.dual.ProductsApp.Model;
 import com.fasterxml.jackson.annotation.JacksonInject;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import jakarta.persistence.CascadeType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.JoinTable;
+import jakarta.persistence.ManyToMany;
 import lombok.Data;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -33,8 +38,18 @@ public class ProductDTO {
     private String permalink;
 
     private String weight;
+
     private Dimension dimensions;
-    private List<ProductImage> images;
+
+    @ManyToMany(cascade = {CascadeType.PERSIST, CascadeType.MERGE}) // O CascadeType.ALL
+    @JoinTable(
+            name = "product_product_image", // Nombre de tu tabla de unión
+            joinColumns = @JoinColumn(name = "product_id"),
+            inverseJoinColumns = @JoinColumn(name = "image_id")
+    )
+    private List<ProductImage> images = new ArrayList<>();
+
+    @JsonProperty("categories")
     private List<CategoryDTO> categories;
     private String price;
     private String regular_price;

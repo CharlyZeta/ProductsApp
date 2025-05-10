@@ -77,7 +77,7 @@ public class ProductListView extends VerticalLayout {
     }
 
     private void configureGrid() {
-        // ... (código de configureGrid existente) ...
+
         grid.addColumn(new ComponentRenderer<>(dto -> {
             if (dto.getMainImageSrc() != null && !dto.getMainImageSrc().isEmpty()) {
                 Image img = new Image(dto.getMainImageSrc(), "Imagen producto " + dto.getName());
