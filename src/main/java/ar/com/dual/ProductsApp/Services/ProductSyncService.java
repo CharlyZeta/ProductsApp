@@ -196,12 +196,12 @@ public class ProductSyncService {
     }
 
     private ProductImage convertToProductImage(Object imageObj, Map<Long, ProductImage> imageCache) {
-        Long imageId = null;
-        String src = null;
-        String name = null;
-        String alt = null;
-        Integer position = null; // Se intentará leer del JSON
-        Object rawPosition = null; // Para logging
+        Long imageId;
+        String src;
+        String name;
+        String alt;
+        Integer position;
+        Object rawPosition; // Para logging
 
         if (imageObj instanceof ProductImage dtoImage) {
             imageId = dtoImage.getId();
@@ -293,8 +293,8 @@ public class ProductSyncService {
 
     private Category convertToCategory(Object categoryObj, Map<Long, Category> categoryCache) {
         Long categoryId;
-        String name = null;
-        String slug = null;
+        String name;
+        String slug;
 
         if (categoryObj instanceof CategoryDTO categoryDTO) {
             categoryId = categoryDTO.getId();

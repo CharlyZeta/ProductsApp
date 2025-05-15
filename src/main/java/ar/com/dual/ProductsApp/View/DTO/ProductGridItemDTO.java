@@ -10,7 +10,7 @@ import lombok.Setter;
 @NoArgsConstructor
 @AllArgsConstructor
 public class ProductGridItemDTO {
-    // private Long id; // Descomentar si se necesita el ID en la grilla para futuras acciones
+    private Long id;
     private String name;
     private String sku;
     private String formattedPrice; // Precio ya formateado como String

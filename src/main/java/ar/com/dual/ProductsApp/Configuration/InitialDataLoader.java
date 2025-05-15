@@ -35,7 +35,7 @@ public class InitialDataLoader {
         coefficients.setMinimalShow(new BigDecimal("2000.00"));
         coefficients.setRoundingAmount(new BigDecimal("100.00"));
         coefficients.setBasePercentage(new BigDecimal("8.00"));
-        coefficients.setShowDecimals(true);
+        coefficients.setShowDecimals(false);
         coefficients.setLastUpdated(LocalDateTime.now());
         return coefficients;
     }
