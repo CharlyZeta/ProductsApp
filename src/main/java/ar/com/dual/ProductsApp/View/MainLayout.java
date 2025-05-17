@@ -1,4 +1,3 @@
-// En: D:/ProyectosDual/ProductsApp/src/main/java/ar/com/dual/ProductsApp/ui/layouts/MainLayout.java
 package ar.com.dual.ProductsApp.View;
 
 import com.vaadin.flow.component.applayout.AppLayout;
@@ -24,6 +23,7 @@ public class MainLayout extends AppLayout {
     public MainLayout() {
         createHeader();
         createDrawer();
+        setDrawerOpened(false);
     }
 
     private void createHeader() {
@@ -50,6 +50,8 @@ public class MainLayout extends AppLayout {
          nav.addItem(new SideNavItem("Productos", ProductListView.class, VaadinIcon.PACKAGE.create()));
         // nav.addItem(new SideNavItem("Logs de Sincronización", SyncLogView.class, VaadinIcon.LIST.create()));
         // nav.addItem(new SideNavItem("Configuración", SettingsView.class, VaadinIcon.COG.create()));
+        nav.addItem(new SideNavItem("Configurar Precios", PriceCoefficientsView.class, VaadinIcon.COGS.create())); // <-- AÑADIR ENLACE
+
 
         Scroller scroller = new Scroller(nav);
         scroller.setClassName(LumoUtility.Padding.SMALL);
@@ -67,5 +69,6 @@ public class MainLayout extends AppLayout {
         } else {
             getUI().ifPresent(ui -> ui.getPage().setTitle("ProductsApp")); // Título por defecto
         }
+
     }
 }
