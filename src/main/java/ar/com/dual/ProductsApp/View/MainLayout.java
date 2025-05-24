@@ -51,7 +51,7 @@ public class MainLayout extends AppLayout {
         // nav.addItem(new SideNavItem("Logs de Sincronización", SyncLogView.class, VaadinIcon.LIST.create()));
         // nav.addItem(new SideNavItem("Configuración", SettingsView.class, VaadinIcon.COG.create()));
         nav.addItem(new SideNavItem("Configurar Precios", PriceCoefficientsView.class, VaadinIcon.COGS.create())); // <-- AÑADIR ENLACE
-
+        nav.addItem(new SideNavItem("Productos (Tarjetas)", ProductCardView.class, VaadinIcon.GRID_BIG.create()));
 
         Scroller scroller = new Scroller(nav);
         scroller.setClassName(LumoUtility.Padding.SMALL);

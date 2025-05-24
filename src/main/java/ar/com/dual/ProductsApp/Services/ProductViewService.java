@@ -7,6 +7,7 @@ import ar.com.dual.ProductsApp.Repository.CategoryRepository;
 import ar.com.dual.ProductsApp.Repository.PriceCoefficientsRepository; // <-- AÑADIR IMPORT
 import ar.com.dual.ProductsApp.Repository.ProductRepository;
 import ar.com.dual.ProductsApp.View.DTO.CategoryFilterDTO;
+import ar.com.dual.ProductsApp.View.DTO.ProductCardItemDTO;
 import ar.com.dual.ProductsApp.View.DTO.ProductGridItemDTO;
 import org.hibernate.Hibernate;
 import org.slf4j.Logger;
@@ -15,12 +16,9 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.text.NumberFormat;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Locale;
-import java.util.NoSuchElementException;
-import java.util.Optional;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
@@ -152,5 +150,87 @@ public class ProductViewService {
 
         log.debug("Producto ID: {} encontrado y colecciones inicializadas para vista de detalles.", productId);
         return product;
+    }
+
+
+    // Método para obtener DTOs para la vista de tarjetas
+    @Transactional(readOnly = true)
+    public List<ProductCardItemDTO> findAllForCardView(Specification<Product> spec) {
+        List<Product> products = productRepository.findAll(spec);
+        // Asegurar que las colecciones necesarias estén inicializadas
+        for (Product product : products) {
+            Hibernate.initialize(product.getImages());
+        }
+        return products.stream()
+                .map(this::convertToProductCardItemDTO)
+                .collect(Collectors.toList());
+    }
+
+    private ProductCardItemDTO convertToProductCardItemDTO(Product product) {
+        // Obtener configuración de decimales
+        Optional<PriceCoefficients> coefficientsOpt = priceCoefficientsRepository.findTopByOrderByLastUpdatedDesc();
+        boolean showDecimals = true; // Default
+        if (coefficientsOpt.isPresent() && coefficientsOpt.get().getShowDecimals() != null) {
+            showDecimals = coefficientsOpt.get().getShowDecimals();
+        }
+
+        NumberFormat priceFormatter = NumberFormat.getCurrencyInstance(new Locale("es", "AR"));
+        if (showDecimals) {
+            priceFormatter.setMinimumFractionDigits(2);
+            priceFormatter.setMaximumFractionDigits(2);
+        } else {
+            priceFormatter.setMinimumFractionDigits(0);
+            priceFormatter.setMaximumFractionDigits(0);
+        }
+
+        String formattedPrice = "N/D";
+        String formattedSalePrice = null;
+        boolean onSale = false;
+
+        if (product.getPrice() != null) {
+            formattedPrice = priceFormatter.format(product.getPrice());
+            if (product.getSalePrice() != null && product.getSalePrice().compareTo(BigDecimal.ZERO) > 0 && product.getSalePrice().compareTo(product.getPrice()) < 0) {
+                formattedSalePrice = priceFormatter.format(product.getSalePrice());
+                // El precio principal ahora será el de oferta, y el original se tacha
+                formattedPrice = formattedSalePrice; // El precio visible principal es el de oferta
+                // Podrías querer guardar el precio regular formateado para tacharlo
+                // String formattedRegularPriceForStrikeThrough = priceFormatter.format(product.getPrice());
+                onSale = true;
+            }
+        }
+
+
+        List<String> allImageSrcs = new ArrayList<>();
+        String mainImageSrc = "images/placeholder.png"; // Placeholder por defecto
+
+        if (product.getImages() != null && !product.getImages().isEmpty()) {
+            // Ordenar imágenes por posición, luego por isPrimary (si la posición es la misma o nula)
+            List<ProductImage> sortedImages = product.getImages().stream()
+                    .filter(img -> img.getSrc() != null && !img.getSrc().isEmpty())
+                    .sorted(Comparator.comparing(ProductImage::getPosition, Comparator.nullsLast(Comparator.naturalOrder()))
+                            .thenComparing(ProductImage::getIsPrimary, Comparator.nullsLast(Comparator.reverseOrder()))) // true (primaria) primero
+                    .toList();
+
+            if (!sortedImages.isEmpty()) {
+                mainImageSrc = sortedImages.get(0).getSrc(); // La primera de la lista ordenada es la principal
+                allImageSrcs = sortedImages.stream().map(ProductImage::getSrc).collect(Collectors.toList());
+            }
+        }
+        if (allImageSrcs.isEmpty() && !mainImageSrc.equals("images/placeholder.png")) {
+            allImageSrcs.add(mainImageSrc); // Asegurar que la imagen principal esté en la lista si es la única
+        }
+
+
+        return new ProductCardItemDTO(
+                product.getId(),
+                product.getName(),
+                product.getShortDescription(),
+                formattedPrice,
+                onSale ? priceFormatter.format(product.getPrice()) : null, // Precio regular para tachar si está en oferta
+                onSale,
+                mainImageSrc,
+                allImageSrcs,
+                product.getPrice() // Precio original para cálculos de PricingService
+        );
     }
 }
