@@ -1,5 +1,6 @@
 package ar.com.dual.ProductsApp.Services;
 
+import ar.com.dual.CustomersApp.Model.CustomerDTO;
 import ar.com.dual.ProductsApp.Model.ProductDTO;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.ParameterizedTypeReference;
@@ -100,6 +101,62 @@ public class WooCommerceService {
                 .doOnError(e -> log.error("Error fatal durante el proceso de paginación de WooCommerce", e))
                 .doOnComplete(() -> log.info("Obtención de todos los productos de WooCommerce completada."));
     }
+
+    // En WooCommerceService.java
+
+// ... (resto del servicio igual)
+
+    public Flux<CustomerDTO> getAllCustomers() { // <--- Nuevo método
+        log.info("Iniciando obtención de todos los clientes de WooCommerce (con paginación)...");
+
+        Function<Integer, Mono<Tuple2<List<CustomerDTO>, HttpHeaders>>> fetchPage = page -> // <--- CustomerDTO aquí
+                webClient.get()
+                        .uri(uriBuilder -> uriBuilder
+                                .path("/customers") // <--- CAMBIO DE ENDPOINT
+                                .queryParam("consumer_key", consumerKey)
+                                .queryParam("consumer_secret", consumerSecret)
+                                .queryParam("per_page", PER_PAGE) // Podrías tener una constante PER_PAGE_CUSTOMERS si es diferente
+                                .queryParam("page", page)
+                                .build())
+                        .exchangeToMono(response -> {
+                            if (response.statusCode().isError()) {
+                                log.error("Error en respuesta de WooCommerce (clientes) [página {}]: Status={}, Body={}",
+                                        page, response.statusCode(), response.bodyToMono(String.class).defaultIfEmpty("[empty body]"));
+                                return response.createException().flatMap(Mono::error);
+                            }
+                            return response.bodyToMono(new ParameterizedTypeReference<List<CustomerDTO>>() {}) // <--- CustomerDTO aquí
+                                    .defaultIfEmpty(Collections.emptyList())
+                                    .map(body -> Tuples.of(body, response.headers().asHttpHeaders()));
+                        })
+                        .doOnError(e -> log.error("Error al obtener página {} de clientes de WooCommerce", page, e));
+
+        // La lógica de paginación con flatMapMany, Flux.range, Flux.concat sería idéntica,
+        // solo que operaría sobre CustomerDTO en lugar de ProductDTO.
+        return fetchPage.apply(1)
+                .flatMapMany(firstPageResult -> {
+                    List<CustomerDTO> firstPageCustomers = firstPageResult.getT1(); // <--- CustomerDTO
+                    HttpHeaders headers = firstPageResult.getT2();
+                    int totalPages = getTotalPagesFromHeaders(headers); // Reutilizas este método
+
+                    log.info("Página 1 de clientes obtenida. Total de páginas detectado: {}. Clientes en página 1: {}", totalPages, firstPageCustomers.size());
+
+                    if (totalPages <= 1) {
+                        return Flux.fromIterable(firstPageCustomers);
+                    }
+
+                    Flux<Integer> remainingPages = Flux.range(2, totalPages - 1);
+                    Flux<CustomerDTO> remainingCustomersFlux = remainingPages // <--- CustomerDTO
+                            .flatMap(page -> fetchPage.apply(page)
+                                    .flatMapMany(pageResult -> Flux.fromIterable(pageResult.getT1()))
+                            );
+                    return Flux.concat(Flux.fromIterable(firstPageCustomers), remainingCustomersFlux);
+                })
+                .doOnError(e -> log.error("Error fatal durante el proceso de paginación de clientes de WooCommerce", e))
+                .doOnComplete(() -> log.info("Obtención de todos los clientes de WooCommerce completada."));
+    }
+
+
+
     private int getTotalPagesFromHeaders(HttpHeaders headers) {
         String totalPagesHeader = headers.getFirst("X-WP-TotalPages");
         if (totalPagesHeader != null) {

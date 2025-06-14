@@ -10,8 +10,6 @@ import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.H5;
 import com.vaadin.flow.component.html.Image;
-// Elimina la importación de Paragraph si ya no la usas directamente para la descripción
-// import com.vaadin.flow.component.html.Paragraph;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import com.vaadin.flow.component.notification.Notification;
@@ -50,14 +48,17 @@ public class ProductCardComponent extends VerticalLayout {
         getStyle().set("flex-direction", "column");
         getStyle().set("box-shadow", "var(--lumo-box-shadow-s)");
         getStyle().set("border-radius", "var(--lumo-border-radius-l)");
-        getStyle().set("overflow", "hidden"); // Importante para que el contenido no se salga de los bordes redondeados
+        getStyle().set("overflow", "hidden"); // Crucial para que el contenido no se desborde de los bordes redondeados
+        // Asegurar que el fondo del card sea blanco
+        getStyle().set("background-color", "var(--lumo-base-color)");
+
 
         VerticalLayout imageSection = createImageSection();
 
         // --- AJUSTE TÍTULO ---
         Div titleContainer = new Div();
         titleContainer.setWidthFull();
-        // Aplicar padding aquí para que el H5 tenga espacio y el text-align funcione visualmente
+        // Padding para que el texto no toque los bordes. TextAlignment.CENTER para centrar el H5 si es más corto.
         titleContainer.addClassNames(LumoUtility.Padding.Horizontal.MEDIUM, LumoUtility.TextAlignment.CENTER);
 
 
@@ -65,46 +66,47 @@ public class ProductCardComponent extends VerticalLayout {
         headerTitle.setWidthFull(); // El H5 ocupa el ancho del titleContainer
         headerTitle.addClassNames(LumoUtility.FontSize.MEDIUM, LumoUtility.Margin.Vertical.SMALL, LumoUtility.TextColor.PRIMARY);
         headerTitle.getStyle().set("white-space", "nowrap");
-        headerTitle.getStyle().set("overflow", "hidden");
-        headerTitle.getStyle().set("text-overflow", "ellipsis");
-        // No es necesario text-align: center aquí si el contenedor ya lo tiene y H5 es block o inline-block con widthFull
-        headerTitle.setTitle(productDTO.getName());
+        headerTitle.getStyle().set("overflow", "hidden"); // Necesario para text-overflow
+        headerTitle.getStyle().set("text-overflow", "ellipsis"); // Muestra "..."
+        // El text-align: center en el titleContainer debería centrar el H5 si su contenido es más corto que el H5.
+        // Si el H5 en sí es más corto que titleContainer, titleContainer lo centrará.
+        // Si el texto dentro del H5 es más corto que el H5, el texto se alineará a la izquierda por defecto.
+        // Para centrar el texto DENTRO del H5:
+        headerTitle.getStyle().set("text-align", "center");
+        headerTitle.setTitle(productDTO.getName()); // Tooltip para nombre completo
         titleContainer.add(headerTitle);
         // --- FIN AJUSTE TÍTULO ---
 
 
         Div bodyContent = new Div();
-        // El padding ya está aquí, lo cual es bueno para la descripción
         bodyContent.addClassNames(LumoUtility.Padding.Horizontal.MEDIUM, LumoUtility.Padding.Bottom.MEDIUM);
         bodyContent.getStyle().set("flex-grow", "1");
-        bodyContent.getStyle().set("overflow-y", "auto"); // Para scroll si la descripción es muy larga
-        bodyContent.getStyle().set("word-wrap", "break-word"); // Para cortar palabras largas y evitar desbordamiento horizontal
+        bodyContent.getStyle().set("overflow-y", "auto"); // Scroll vertical si la descripción es muy larga
+        bodyContent.getStyle().set("overflow-x", "hidden"); // Evitar scroll horizontal en el bodyContent
+        bodyContent.getStyle().set("background-color", "var(--lumo-base-color)"); // Fondo blanco para el cuerpo
 
 
         String rawHtmlFromDto = productDTO.getShortDescription();
         String contentForHtmlComponent;
 
         if (rawHtmlFromDto == null || rawHtmlFromDto.trim().isEmpty()) {
-            contentForHtmlComponent = "<p style='margin:0;'>Sin descripción corta.</p>"; // Añadir style para quitar margen por defecto de <p>
+            contentForHtmlComponent = "<p style='margin:0; text-align: left;'>Sin descripción corta.</p>";
         } else {
             // Envolver en un div con estilos para controlar el contenido interno
-            contentForHtmlComponent = "<div style='margin:0; padding:0;'>" + rawHtmlFromDto + "</div>";
+            // overflow-wrap: break-word; para cortar palabras largas.
+            // text-align: left; para el contenido de la descripción.
+            contentForHtmlComponent = "<div style='margin:0; padding:0; overflow-wrap: break-word; word-break: break-word; text-align: left;'>" + rawHtmlFromDto + "</div>";
         }
 
         Html descriptionHtml = new Html(contentForHtmlComponent);
         descriptionHtml.addClassNames(LumoUtility.FontSize.SMALL, LumoUtility.TextColor.SECONDARY);
         descriptionHtml.getStyle().set("min-height", "60px");
-        // --- INICIO DE CORRECCIÓN ---
-        descriptionHtml.getStyle().set("width", "100%"); // Para que ocupe el ancho de bodyContent y respete su padding
-        // --- FIN DE CORRECCIÓN ---
+        descriptionHtml.getStyle().set("width", "100%");
+        descriptionHtml.getStyle().set("display", "block"); // Asegurar que se comporte como bloque
+        // descriptionHtml.getStyle().set("overflow-x", "hidden"); // Ocultar desbordamiento horizontal del componente Html mismo
 
-        // Para el contenido HTML interno, es más difícil controlar el centrado del texto
-        // si el HTML tiene sus propios bloques y alineaciones.
-        // Si el HTML es simple (ej. solo <p>texto</p>), el padding de bodyContent debería ser suficiente.
-        // Si el HTML es complejo, podrías necesitar CSS más específico o limpiar más el HTML.
 
         bodyContent.add(descriptionHtml);
-
         bodyContent.add(createPriceDisplay());
 
         HorizontalLayout footerButtons = createFooterButtons();
@@ -113,7 +115,6 @@ public class ProductCardComponent extends VerticalLayout {
         setFlexGrow(1, bodyContent);
     }
 
-    // ... el resto de los métodos (createImageSection, createFooterButtons, etc.) permanecen igual ...
     private VerticalLayout createImageSection() {
         VerticalLayout imageContainer = new VerticalLayout();
         imageContainer.setPadding(false);
@@ -158,14 +159,14 @@ public class ProductCardComponent extends VerticalLayout {
         Button dailyPricesButton = new Button("P. por Día", VaadinIcon.CALENDAR_CLOCK.create());
         dailyPricesButton.addThemeVariants(ButtonVariant.LUMO_SMALL);
         dailyPricesButton.addClickListener(e -> {
-            log.info("Botón 'P. por Día' clickeado para producto ID: {}", productDTO.getId()); // Log de prueba
+            log.info("Botón 'P. por Día' clickeado para producto ID: {}", productDTO.getId());
             showPricingDialog("Planes de Pago Diario", true);
         });
 
         Button cardPricesButton = new Button("P. Tarjetas", VaadinIcon.CREDIT_CARD.create());
         cardPricesButton.addThemeVariants(ButtonVariant.LUMO_SMALL);
         cardPricesButton.addClickListener(e -> {
-            log.info("Botón 'P. Tarjetas' clickeado para producto ID: {}", productDTO.getId()); // Log de prueba
+            log.info("Botón 'P. Tarjetas' clickeado para producto ID: {}", productDTO.getId());
             showPricingDialog("Planes con Tarjeta", false);
         });
 
