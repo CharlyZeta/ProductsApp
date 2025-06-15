@@ -2,6 +2,7 @@ package ar.com.dual.ProductsApp.Services;
 
 import ar.com.dual.ProductsApp.Model.*;
 import ar.com.dual.ProductsApp.Repository.*;
+import ar.com.dual.common.Services.WooCommerceService;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.Setter;
