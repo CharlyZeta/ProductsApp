@@ -1,281 +1,211 @@
-// D:/ProyectosDual/ProductsApp/src/main/java/ar/com/dual/ProductsApp/View/ProductCardComponent.java
-package ar.com.dual.ProductsApp.View;
+package ar.com.dual.ProductsApp.View; // O donde decidas ubicarlo
 
 import ar.com.dual.ProductsApp.Model.Product;
 import ar.com.dual.ProductsApp.Services.PricingService;
 import ar.com.dual.ProductsApp.View.DTO.ProductCardItemDTO;
-import com.vaadin.flow.component.Html;
+import com.vaadin.flow.component.Text;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.button.ButtonVariant;
-import com.vaadin.flow.component.html.Div;
-import com.vaadin.flow.component.html.H5;
-import com.vaadin.flow.component.html.Image;
-import com.vaadin.flow.component.html.Span;
+import com.vaadin.flow.component.html.*;
+import com.vaadin.flow.component.icon.Icon;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import com.vaadin.flow.component.notification.Notification;
 import com.vaadin.flow.component.orderedlayout.FlexComponent;
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.theme.lumo.LumoUtility;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
-import java.util.LinkedHashMap;
-import java.util.List;
+import java.math.BigDecimal;
 import java.util.Map;
-import java.util.stream.Collectors;
 
-public class ProductCardComponent extends VerticalLayout {
-
-    private static final Logger log = LoggerFactory.getLogger(ProductCardComponent.class);
+public class ProductCardComponent extends Div {
 
     private final ProductCardItemDTO productDTO;
     private final PricingService pricingService;
-    private final Product productEntity;
+    private final Product fullProduct; // Necesario para el precio base
 
-    private Image coverImageDisplay;
-    private int currentImageIndex = 0;
-    private HorizontalLayout imageControlsLayout;
-
-    public ProductCardComponent(ProductCardItemDTO productDTO, PricingService pricingService, Product productEntity) {
+    public ProductCardComponent(ProductCardItemDTO productDTO, PricingService pricingService, Product fullProduct) {
         this.productDTO = productDTO;
         this.pricingService = pricingService;
-        this.productEntity = productEntity;
+        this.fullProduct = fullProduct;
 
-        setWidth("320px");
-        setHeight("550px");
-        getStyle().set("display", "flex");
-        getStyle().set("flex-direction", "column");
-        getStyle().set("box-shadow", "var(--lumo-box-shadow-s)");
-        getStyle().set("border-radius", "var(--lumo-border-radius-l)");
-        getStyle().set("overflow", "hidden"); // Crucial para que el contenido no se desborde de los bordes redondeados
-        // Asegurar que el fondo del card sea blanco
-        getStyle().set("background-color", "var(--lumo-base-color)");
+        addClassName("product-card");
+        // Estilos básicos para la tarjeta
+        getStyle()
+                .set("border", "1px solid var(--lumo-contrast-20pct)")
+                .set("border-radius", "var(--lumo-border-radius-l)")
+                .set("padding", "var(--lumo-space-m)")
+                .set("width", "300px") // Ancho fijo o adaptable
+                .set("display", "flex")
+                .set("flex-direction", "column");
+        //.set("box-shadow", "var(--lumo-box-shadow-s)"); // Sombra opcional
 
-
-        VerticalLayout imageSection = createImageSection();
-
-        // --- AJUSTE TÍTULO ---
-        Div titleContainer = new Div();
-        titleContainer.setWidthFull();
-        // Padding para que el texto no toque los bordes. TextAlignment.CENTER para centrar el H5 si es más corto.
-        titleContainer.addClassNames(LumoUtility.Padding.Horizontal.MEDIUM, LumoUtility.TextAlignment.CENTER);
-
-
-        H5 headerTitle = new H5(productDTO.getName());
-        headerTitle.setWidthFull(); // El H5 ocupa el ancho del titleContainer
-        headerTitle.addClassNames(LumoUtility.FontSize.MEDIUM, LumoUtility.Margin.Vertical.SMALL, LumoUtility.TextColor.PRIMARY);
-        headerTitle.getStyle().set("white-space", "nowrap");
-        headerTitle.getStyle().set("overflow", "hidden"); // Necesario para text-overflow
-        headerTitle.getStyle().set("text-overflow", "ellipsis"); // Muestra "..."
-        // El text-align: center en el titleContainer debería centrar el H5 si su contenido es más corto que el H5.
-        // Si el H5 en sí es más corto que titleContainer, titleContainer lo centrará.
-        // Si el texto dentro del H5 es más corto que el H5, el texto se alineará a la izquierda por defecto.
-        // Para centrar el texto DENTRO del H5:
-        headerTitle.getStyle().set("text-align", "center");
-        headerTitle.setTitle(productDTO.getName()); // Tooltip para nombre completo
-        titleContainer.add(headerTitle);
-        // --- FIN AJUSTE TÍTULO ---
-
-
-        Div bodyContent = new Div();
-        bodyContent.addClassNames(LumoUtility.Padding.Horizontal.MEDIUM, LumoUtility.Padding.Bottom.MEDIUM);
-        bodyContent.getStyle().set("flex-grow", "1");
-        bodyContent.getStyle().set("overflow-y", "auto"); // Scroll vertical si la descripción es muy larga
-        bodyContent.getStyle().set("overflow-x", "hidden"); // Evitar scroll horizontal en el bodyContent
-        bodyContent.getStyle().set("background-color", "var(--lumo-base-color)"); // Fondo blanco para el cuerpo
-
-
-        String rawHtmlFromDto = productDTO.getShortDescription();
-        String contentForHtmlComponent;
-
-        if (rawHtmlFromDto == null || rawHtmlFromDto.trim().isEmpty()) {
-            contentForHtmlComponent = "<p style='margin:0; text-align: left;'>Sin descripción corta.</p>";
-        } else {
-            // Envolver en un div con estilos para controlar el contenido interno
-            // overflow-wrap: break-word; para cortar palabras largas.
-            // text-align: left; para el contenido de la descripción.
-            contentForHtmlComponent = "<div style='margin:0; padding:0; overflow-wrap: break-word; word-break: break-word; text-align: left;'>" + rawHtmlFromDto + "</div>";
-        }
-
-        Html descriptionHtml = new Html(contentForHtmlComponent);
-        descriptionHtml.addClassNames(LumoUtility.FontSize.SMALL, LumoUtility.TextColor.SECONDARY);
-        descriptionHtml.getStyle().set("min-height", "60px");
-        descriptionHtml.getStyle().set("width", "100%");
-        descriptionHtml.getStyle().set("display", "block"); // Asegurar que se comporte como bloque
-        // descriptionHtml.getStyle().set("overflow-x", "hidden"); // Ocultar desbordamiento horizontal del componente Html mismo
-
-
-        bodyContent.add(descriptionHtml);
-        bodyContent.add(createPriceDisplay());
-
-        HorizontalLayout footerButtons = createFooterButtons();
-
-        add(imageSection, titleContainer, bodyContent, footerButtons);
-        setFlexGrow(1, bodyContent);
+        // Contenido de la tarjeta
+        add(createImageSection());
+        add(createInfoSection());
+        add(new Hr()); // Separador
+        add(createPaymentPlansSection());
+        add(new Hr()); // Separador
+        add(createActionsSection());
     }
 
-    private VerticalLayout createImageSection() {
-        VerticalLayout imageContainer = new VerticalLayout();
-        imageContainer.setPadding(false);
-        imageContainer.setSpacing(false);
-        imageContainer.setAlignItems(FlexComponent.Alignment.CENTER);
-        imageContainer.setHeight("200px");
-        imageContainer.setWidthFull();
-        imageContainer.getStyle().set("background-color", "var(--lumo-base-color)");
+    private Div createImageSection() {
+        Div imageContainer = new Div();
+        imageContainer.addClassName("product-card-image-container");
+        imageContainer.getStyle()
+                .set("height", "200px") // Altura fija para la imagen
+                .set("display", "flex")
+                .set("align-items", "center")
+                .set("justify-content", "center")
+                .set("overflow", "hidden")
+                .set("margin-bottom", "var(--lumo-space-s)");
 
-        coverImageDisplay = new Image(productDTO.getMainImageSrc(), productDTO.getName());
-        coverImageDisplay.setHeight("calc(100% - 30px)");
-        coverImageDisplay.setWidth("auto");
-        coverImageDisplay.getStyle().set("object-fit", "contain");
-        coverImageDisplay.getStyle().set("max-height", "170px");
 
-        imageContainer.add(coverImageDisplay);
-
-        imageControlsLayout = new HorizontalLayout();
-        imageControlsLayout.setJustifyContentMode(FlexComponent.JustifyContentMode.CENTER);
-        imageControlsLayout.setWidthFull();
-        imageControlsLayout.setHeight("30px");
-        imageControlsLayout.setAlignItems(FlexComponent.Alignment.CENTER);
-        imageControlsLayout.setVisible(false);
-
-        if (productDTO.getAllImageSrcs() != null && productDTO.getAllImageSrcs().size() > 1) {
-            Button prevImg = new Button(VaadinIcon.CHEVRON_LEFT_SMALL.create());
-            Button nextImg = new Button(VaadinIcon.CHEVRON_RIGHT_SMALL.create());
-            prevImg.addThemeVariants(ButtonVariant.LUMO_ICON, ButtonVariant.LUMO_TERTIARY_INLINE);
-            nextImg.addThemeVariants(ButtonVariant.LUMO_ICON, ButtonVariant.LUMO_TERTIARY_INLINE);
-
-            prevImg.addClickListener(e -> showPreviousImage());
-            nextImg.addClickListener(e -> showNextImage());
-
-            imageControlsLayout.add(prevImg, nextImg);
-            imageControlsLayout.setVisible(true);
+        Image image = new Image();
+        if (productDTO.getMainImageSrc() != null && !productDTO.getMainImageSrc().isEmpty() && !"images/placeholder.png".equals(productDTO.getMainImageSrc())) {
+            image.setSrc(productDTO.getMainImageSrc());
+            image.setAlt(productDTO.getName());
+        } else {
+            image.setSrc("images/placeholder.png"); // Asegúrate que esta imagen exista
+            image.setAlt("Imagen no disponible");
         }
-        imageContainer.add(imageControlsLayout);
+        image.getStyle()
+                .set("max-width", "100%")
+                .set("max-height", "100%")
+                .set("object-fit", "contain"); // o "cover" según prefieras
+
+        imageContainer.add(image);
         return imageContainer;
     }
 
-    private HorizontalLayout createFooterButtons() {
-        Button dailyPricesButton = new Button("P. por Día", VaadinIcon.CALENDAR_CLOCK.create());
-        dailyPricesButton.addThemeVariants(ButtonVariant.LUMO_SMALL);
-        dailyPricesButton.addClickListener(e -> {
-            log.info("Botón 'P. por Día' clickeado para producto ID: {}", productDTO.getId());
-            showPricingDialog("Planes de Pago Diario", true);
-        });
+    private VerticalLayout createInfoSection() {
+        VerticalLayout infoLayout = new VerticalLayout();
+        infoLayout.setPadding(false);
+        infoLayout.setSpacing(false);
+        infoLayout.addClassName("product-card-info");
 
-        Button cardPricesButton = new Button("P. Tarjetas", VaadinIcon.CREDIT_CARD.create());
-        cardPricesButton.addThemeVariants(ButtonVariant.LUMO_SMALL);
-        cardPricesButton.addClickListener(e -> {
-            log.info("Botón 'P. Tarjetas' clickeado para producto ID: {}", productDTO.getId());
-            showPricingDialog("Planes con Tarjeta", false);
-        });
+        H3 name = new H3(productDTO.getName());
+        name.addClassNames(LumoUtility.FontSize.LARGE, LumoUtility.Margin.Bottom.SMALL, LumoUtility.Margin.Top.NONE);
+        name.getStyle().set("min-height", "3em"); // Para alinear tarjetas con nombres de diferente longitud
 
-        HorizontalLayout footerButtonsLayout = new HorizontalLayout(dailyPricesButton, cardPricesButton);
-        footerButtonsLayout.setWidthFull();
-        footerButtonsLayout.setPadding(false);
-        footerButtonsLayout.setSpacing(true);
-        footerButtonsLayout.getStyle().set("padding", "var(--lumo-space-s)");
+        Span sku = new Span("SKU: " + (productDTO.getSku() != null ? productDTO.getSku() : "N/A"));
+        sku.addClassNames(LumoUtility.FontSize.XSMALL, LumoUtility.TextColor.SECONDARY, LumoUtility.Margin.Bottom.SMALL);
 
-        footerButtonsLayout.setFlexGrow(1, dailyPricesButton);
-        footerButtonsLayout.setFlexGrow(1, cardPricesButton);
-
-        footerButtonsLayout.getStyle().set("border-top", "1px solid var(--lumo-contrast-10pct)");
-        return footerButtonsLayout;
-    }
+        Span price = new Span(productDTO.getFormattedPrice());
+        price.addClassNames(LumoUtility.FontSize.XLARGE, LumoUtility.FontWeight.SEMIBOLD, LumoUtility.TextColor.PRIMARY);
+        price.getStyle().set("margin-bottom", "var(--lumo-space-s)");
 
 
-    private void showPreviousImage() {
-        List<String> images = productDTO.getAllImageSrcs();
-        if (images != null && !images.isEmpty()) {
-            currentImageIndex = (currentImageIndex - 1 + images.size()) % images.size();
-            coverImageDisplay.setSrc(images.get(currentImageIndex));
-        }
-    }
-
-    private void showNextImage() {
-        List<String> images = productDTO.getAllImageSrcs();
-        if (images != null && !images.isEmpty()) {
-            currentImageIndex = (currentImageIndex + 1) % images.size();
-            coverImageDisplay.setSrc(images.get(currentImageIndex));
-        }
-    }
-
-    private Div createPriceDisplay() {
-        Div priceContainer = new Div();
-        priceContainer.addClassNames(LumoUtility.Margin.Vertical.SMALL);
-        priceContainer.getStyle().set("text-align", "center");
-
-        Span priceSpan = new Span(productDTO.getFormattedPrice());
-        priceSpan.addClassNames(LumoUtility.FontSize.LARGE, LumoUtility.FontWeight.BOLD);
-
-        if (productDTO.isOnSale() && productDTO.getFormattedSalePrice() != null) {
-            priceSpan.getStyle().set("color", "var(--lumo-success-text-color)");
-
-            Span regularPriceSpan = new Span(productDTO.getFormattedSalePrice());
-            regularPriceSpan.getStyle().set("text-decoration", "line-through");
-            regularPriceSpan.getStyle().set("color", "var(--lumo-secondary-text-color)");
-            regularPriceSpan.getStyle().set("margin-left", "var(--lumo-space-s)");
-            regularPriceSpan.addClassNames(LumoUtility.FontSize.SMALL);
-
-            Div priceLine = new Div(priceSpan, regularPriceSpan);
-            priceContainer.add(priceLine);
-
-            Span offerLabel = new Span("¡EN OFERTA!");
-            offerLabel.getStyle().set("color", "var(--lumo-success-text-color)");
-            offerLabel.getStyle().set("font-size", "var(--lumo-font-size-s)");
-            offerLabel.getStyle().set("font-weight", "bold");
-            offerLabel.getStyle().set("display", "block");
-            offerLabel.getStyle().set("margin-top", "var(--lumo-space-xs)");
-            priceContainer.add(offerLabel);
-
+        Span stock = new Span();
+        if (productDTO.getStockQuantity() != null && productDTO.getStockQuantity() > 0) {
+            stock.setText("En Stock (" + productDTO.getStockQuantity() + ")");
+            stock.addClassNames(LumoUtility.TextColor.SUCCESS, LumoUtility.FontSize.SMALL);
         } else {
-            priceContainer.add(priceSpan);
+            stock.setText("Sin Stock");
+            stock.addClassNames(LumoUtility.TextColor.ERROR, LumoUtility.FontSize.SMALL);
         }
-        return priceContainer;
+        stock.getStyle().set("margin-bottom", "var(--lumo-space-m)");
+
+        infoLayout.add(name, sku, price, stock);
+        return infoLayout;
     }
 
-    private void showPricingDialog(String title, boolean isDaily) {
-        log.debug("showPricingDialog llamado para: {} - Es diario: {}", title, isDaily);
-        if (productEntity == null) {
-            log.warn("productEntity es nulo en showPricingDialog para producto DTO ID: {}", productDTO.getId());
-            Notification.show("Error interno: Información del producto no disponible.", 3000, Notification.Position.MIDDLE);
-            return;
-        }
-        if (productEntity.getPrice() == null) {
-            log.warn("Precio base nulo para producto ID: {}", productEntity.getId());
-            Notification.show("Precio base no disponible para este producto.", 3000, Notification.Position.MIDDLE);
-            return;
+    private VerticalLayout createPaymentPlansSection() {
+        VerticalLayout plansLayout = new VerticalLayout();
+        plansLayout.setPadding(false);
+        plansLayout.setSpacing(false);
+        plansLayout.addClassName("product-card-payment-plans");
+        plansLayout.getStyle().set("margin-bottom", "var(--lumo-space-m)");
+
+
+        H5 plansTitle = new H5("Planes de Pago");
+        plansTitle.addClassNames(LumoUtility.FontSize.SMALL, LumoUtility.TextColor.SECONDARY, LumoUtility.Margin.Bottom.XSMALL, LumoUtility.Margin.Top.NONE);
+        plansLayout.add(plansTitle);
+
+        if (fullProduct.getPrice() == null || fullProduct.getPrice().compareTo(BigDecimal.ZERO) <= 0) {
+            Span noPriceSpan = new Span("Precio base no disponible para calcular planes.");
+            noPriceSpan.addClassNames(LumoUtility.FontSize.XSMALL, LumoUtility.TextColor.TERTIARY);
+            plansLayout.add(noPriceSpan);
+            return plansLayout;
         }
 
         try {
-            Map<String, String> allPrices = pricingService.calculateAllPrices(productEntity);
-            log.debug("Precios calculados: {}", allPrices);
-            Map<String, String> filteredPrices;
-
-            if (isDaily) {
-                filteredPrices = allPrices.entrySet().stream()
-                        .filter(entry -> entry.getKey().toLowerCase().contains("diaria"))
-                        .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (v1, v2) -> v1, LinkedHashMap::new));
+            Map<String, String> calculatedPrices = pricingService.calculateAllPrices(fullProduct);
+            if (calculatedPrices.isEmpty() || (calculatedPrices.containsKey("Error") || calculatedPrices.containsKey("Info"))) {
+                Span noPlansSpan = new Span(calculatedPrices.getOrDefault("Info", calculatedPrices.getOrDefault("Error", "No hay planes disponibles.")));
+                noPlansSpan.addClassNames(LumoUtility.FontSize.XSMALL, LumoUtility.TextColor.TERTIARY);
+                plansLayout.add(noPlansSpan);
             } else {
-                filteredPrices = allPrices.entrySet().stream()
-                        .filter(entry -> entry.getKey().toLowerCase().contains("cuota") && !entry.getKey().toLowerCase().contains("diaria") || entry.getKey().toLowerCase().contains("naranja z"))
-                        .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (v1, v2) -> v1, LinkedHashMap::new));
+                Div plansList = new Div(); // Usar Div para un control más fino del estilo si es necesario
+                plansList.getStyle().set("font-size", "var(--lumo-font-size-s)");
+
+                calculatedPrices.forEach((planName, planPrice) -> {
+                    if (!planName.toLowerCase().contains("diaria")) { // Mostrar solo planes de tarjeta en la card
+                        Span planEntry = new Span(planName + " " + planPrice);
+                        planEntry.getStyle().set("display", "block") // Cada plan en una nueva línea
+                                .set("margin-bottom", "var(--lumo-space-xxs)");
+                        plansList.add(planEntry);
+                    }
+                });
+                if (plansList.getChildren().count() == 0) {
+                    Span noCardPlansSpan = new Span("No hay planes de tarjeta disponibles.");
+                    noCardPlansSpan.addClassNames(LumoUtility.FontSize.XSMALL, LumoUtility.TextColor.TERTIARY);
+                    plansLayout.add(noCardPlansSpan);
+                } else {
+                    plansLayout.add(plansList);
+                }
             }
-            log.debug("Precios filtrados para '{}': {}", title, filteredPrices);
-
-            if (filteredPrices.isEmpty()) {
-                log.info("No hay precios filtrados para mostrar en el diálogo '{}'", title);
-            }
-
-            PricingDialog dialog = new PricingDialog(title, filteredPrices);
-            dialog.open();
-
         } catch (IllegalStateException e) {
-            log.error("IllegalStateException al calcular precios para producto ID {}: {}", productEntity.getId(), e.getMessage());
-            Notification.show(e.getMessage(), 4000, Notification.Position.MIDDLE);
+            Span errorSpan = new Span(e.getMessage());
+            errorSpan.addClassNames(LumoUtility.FontSize.XSMALL, LumoUtility.TextColor.ERROR);
+            plansLayout.add(errorSpan);
         } catch (Exception e) {
-            log.error("Excepción general al calcular precios para producto ID {}: {}", productEntity.getId(), e.getMessage(), e);
-            Notification.show("Error al calcular precios.", 3000, Notification.Position.MIDDLE);
+            Span errorSpan = new Span("Error al calcular planes.");
+            errorSpan.addClassNames(LumoUtility.FontSize.XSMALL, LumoUtility.TextColor.ERROR);
+            plansLayout.add(errorSpan);
+            // log.error("Error al calcular precios para tarjeta de producto ID {}: {}", productDTO.getId(), e.getMessage());
         }
+        // Para asegurar que la sección de planes tenga una altura mínima y no desalinee las tarjetas
+        plansLayout.getStyle().set("min-height", "6em");
+        return plansLayout;
+    }
+
+    private HorizontalLayout createActionsSection() {
+        HorizontalLayout actionsLayout = new HorizontalLayout();
+        actionsLayout.setWidthFull();
+        actionsLayout.setJustifyContentMode(FlexComponent.JustifyContentMode.END); // Botones a la derecha
+        actionsLayout.setSpacing(true);
+        actionsLayout.addClassName("product-card-actions");
+        actionsLayout.getStyle().set("margin-top", "auto"); // Empuja esta sección al fondo de la tarjeta
+
+        Button detailsButton = new Button("Ver Detalles");
+        detailsButton.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
+        detailsButton.addClickListener(e -> {
+            // Aquí podrías navegar a una vista de detalle del producto
+            // o abrir un diálogo con más información.
+            Notification.show("Ver detalles de: " + productDTO.getName());
+            if (productDTO.getProductLink() != null && !productDTO.getProductLink().isEmpty()) {
+                getUI().ifPresent(ui -> ui.getPage().open(productDTO.getProductLink(), "_blank"));
+            }
+        });
+
+        Button whatsappButton = new Button("WhatsApp", new Icon(VaadinIcon.PAPERPLANE_O)); // Icono diferente
+        whatsappButton.addThemeVariants(ButtonVariant.LUMO_PRIMARY, ButtonVariant.LUMO_SUCCESS); // Color verde
+        whatsappButton.addClickListener(e -> {
+            if (productDTO.getProductLink() != null && !productDTO.getProductLink().isEmpty()) {
+                String message = "¡Hola! Me interesa este producto: " + productDTO.getName() + " - " + productDTO.getProductLink();
+                try {
+                    String encodedMessage = java.net.URLEncoder.encode(message, java.nio.charset.StandardCharsets.UTF_8.name());
+                    getUI().ifPresent(ui -> ui.getPage().open("https://api.whatsapp.com/send?text=" + encodedMessage, "_blank"));
+                } catch (java.io.UnsupportedEncodingException ex) {
+                    Notification.show("Error al codificar mensaje para WhatsApp.");
+                }
+            } else {
+                Notification.show("No hay enlace de producto para compartir.");
+            }
+        });
+
+        actionsLayout.add(detailsButton, whatsappButton);
+        return actionsLayout;
     }
 }

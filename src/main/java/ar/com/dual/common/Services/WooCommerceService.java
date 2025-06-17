@@ -8,11 +8,14 @@ import org.springframework.core.env.Environment;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientResponseException; // Asegúrate de tener este import
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.util.function.Tuple2;
 import reactor.util.function.Tuples;
+import reactor.util.retry.Retry;
 
+import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.Function;
@@ -24,7 +27,8 @@ public class WooCommerceService {
     private final WebClient webClient;
     private final String consumerKey;
     private final String consumerSecret;
-    private static final int PER_PAGE = 100; // Puedes hacerlo configurable si es necesario
+    private static final int PER_PAGE = 50; // Reducido para ser más amable con el servidor
+    private static final long DELAY_BETWEEN_PAGES_MS = 500; // Pausa de 500ms entre páginas
 
     public WooCommerceService(WebClient.Builder webClientBuilder, Environment env) {
         String baseUrl = env.getProperty("WOOCOMMERCE_BASE_URL");
@@ -41,21 +45,13 @@ public class WooCommerceService {
         log.info("WooCommerceService inicializado con URL base: {}", baseUrl);
     }
 
-    /**
-     * Método genérico para obtener todos los items de un endpoint de WooCommerce que soporte paginación.
-     *
-     * @param apiPath El path del API endpoint (ej. "/products", "/customers").
-     * @param listTypeReference El ParameterizedTypeReference para la lista del DTO esperado (ej. new ParameterizedTypeReference<List<ProductDTO>>() {}).
-     * @param <T> El tipo del DTO.
-     * @return Un Flux de DTOs.
-     */
     private <T> Flux<T> fetchAllWooCommerceItems(String apiPath, ParameterizedTypeReference<List<T>> listTypeReference) {
         log.info("Iniciando obtención de todos los items de WooCommerce desde '{}' (con paginación)...", apiPath);
 
         Function<Integer, Mono<Tuple2<List<T>, HttpHeaders>>> fetchPage = page ->
                 webClient.get()
                         .uri(uriBuilder -> uriBuilder
-                                .path(apiPath) // Usar el path parametrizado
+                                .path(apiPath)
                                 .queryParam("consumer_key", consumerKey)
                                 .queryParam("consumer_secret", consumerSecret)
                                 .queryParam("per_page", PER_PAGE)
@@ -67,11 +63,25 @@ public class WooCommerceService {
                                         apiPath, page, response.statusCode(), response.bodyToMono(String.class).defaultIfEmpty("[empty body]"));
                                 return response.createException().flatMap(Mono::error);
                             }
-                            return response.bodyToMono(listTypeReference) // Usar el tipo de referencia parametrizado
+                            return response.bodyToMono(listTypeReference)
                                     .defaultIfEmpty(Collections.emptyList())
                                     .map(body -> Tuples.of(body, response.headers().asHttpHeaders()));
                         })
-                        .doOnError(e -> log.error("Error al obtener página {} de WooCommerce (path: {})", page, apiPath, e));
+                        .retryWhen(Retry.backoff(3, Duration.ofSeconds(5))
+                                .maxBackoff(Duration.ofSeconds(60))
+                                .filter(throwable -> throwable instanceof WebClientResponseException &&
+                                        ((WebClientResponseException) throwable).getStatusCode().is5xxServerError())
+                                .doBeforeRetry(retrySignal -> log.warn("Reintentando petición para path: {}, página: {} debido a error 5xx. Intento #{}. Causa: {}",
+                                        apiPath, page,
+                                        retrySignal.totalRetriesInARow() + 1, // CORREGIDO AQUÍ
+                                        retrySignal.failure().getMessage()))
+                                .onRetryExhaustedThrow((retryBackoffSpec, retrySignal) -> {
+                                    log.error("Reintentos agotados para path: {}, página: {}. Error final: {}", apiPath, page, retrySignal.failure().getMessage());
+                                    return retrySignal.failure();
+                                })
+                        )
+                        .doOnError(e -> log.error("Error final al obtener página {} de WooCommerce (path: {}) después de reintentos (si aplicó)", page, apiPath, e));
+
 
         return fetchPage.apply(1)
                 .flatMapMany(firstPageResult -> {
@@ -86,10 +96,21 @@ public class WooCommerceService {
                     }
 
                     Flux<Integer> remainingPages = Flux.range(2, totalPages - 1);
+
                     Flux<T> remainingItemsFlux = remainingPages
-                            .flatMap(page -> fetchPage.apply(page)
-                                    .flatMapMany(pageResult -> Flux.fromIterable(pageResult.getT1()))
-                            );
+                            .concatMap(page -> {
+                                try {
+                                    log.trace("Path: '{}', Pausando por {} ms antes de solicitar página {}", apiPath, DELAY_BETWEEN_PAGES_MS, page);
+                                    Thread.sleep(DELAY_BETWEEN_PAGES_MS);
+                                } catch (InterruptedException e) {
+                                    Thread.currentThread().interrupt();
+                                    log.warn("Pausa entre páginas interrumpida para path: {}, página {}", apiPath, page, e);
+                                    return Flux.error(e);
+                                }
+                                return fetchPage.apply(page)
+                                        .flatMapMany(pageResult -> Flux.fromIterable(pageResult.getT1()));
+                            });
+
                     return Flux.concat(Flux.fromIterable(firstPageItems), remainingItemsFlux);
                 })
                 .doOnError(e -> log.error("Error fatal durante el proceso de paginación de WooCommerce (path: {})", apiPath, e))
@@ -101,14 +122,8 @@ public class WooCommerceService {
     }
 
     public Flux<CustomerDTO> getAllCustomers() {
-        // Asegúrate que CustomerDTO esté accesible. Si está en otro paquete, el import es correcto.
         return fetchAllWooCommerceItems("/customers", new ParameterizedTypeReference<List<CustomerDTO>>() {});
     }
-
-    // Si necesitas obtener pedidos en el futuro:
-    // public Flux<OrderDTO> getAllOrders() {
-    //     return fetchAllWooCommerceItems("/orders", new ParameterizedTypeReference<List<OrderDTO>>() {});
-    // }
 
     private int getTotalPagesFromHeaders(HttpHeaders headers) {
         String totalPagesHeader = headers.getFirst("X-WP-TotalPages");
@@ -121,6 +136,6 @@ public class WooCommerceService {
         } else {
             log.warn("No se encontró la cabecera X-WP-TotalPages. Asumiendo 1 página.");
         }
-        return 1; // Valor por defecto si la cabecera no existe o es inválida
+        return 1;
     }
 }

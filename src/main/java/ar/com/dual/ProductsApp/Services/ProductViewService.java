@@ -110,7 +110,7 @@ public class ProductViewService {
             }
         }
 
-        // Cambiar "N/D" a "" (vacío) para los planes no disponibles
+
         String plan30 = dailyPlanPrices.getOrDefault("30 cuotas diarias de", "");
         String plan52 = dailyPlanPrices.getOrDefault("52 cuotas diarias de", "");
         String plan78 = dailyPlanPrices.getOrDefault("78 cuotas diarias de", "");
@@ -137,6 +137,10 @@ public class ProductViewService {
     }
 
 
+
+    // --- MÉTODO DE CONVERSIÓN NUEVO ---
+    // En: D:/ProyectosDual/ProductsApp/src/main/java/ar/com/dual/ProductsApp/Services/ProductViewService.java
+// ... (otros imports y código) ...
 
     // --- MÉTODO DE CONVERSIÓN NUEVO ---
     private ProductCardItemDTO convertToProductCardItemDTO(Product product) {
@@ -178,15 +182,24 @@ public class ProductViewService {
         String mainImageSrc = getMainImageSrcFromProduct(product);
         List<String> allImageSrcs = getAllImageSrcsFromProduct(product);
 
+        String sku = product.getSku();
+        Integer stockQuantity = product.getStockQuantity();
+        String productLink = product.getProductLink(); // Asumiendo que la entidad Product tiene este campo
+
         return new ProductCardItemDTO(
                 product.getId(),
                 product.getName(),
-                product.getShortDescription(), // El manejo de HTML se hace en el componente de tarjeta
+                product.getShortDescription(),
                 formattedPrice,
-                formattedSalePrice, // Este sería el precio regular tachado si está en oferta
+                formattedSalePrice,
                 isOnSale,
                 mainImageSrc,
-                allImageSrcs
+                allImageSrcs,
+                // --- PASAR LOS NUEVOS VALORES AL CONSTRUCTOR ---
+                sku,
+                stockQuantity,
+                productLink
+                // ---------------------------------------------
         );
     }
 

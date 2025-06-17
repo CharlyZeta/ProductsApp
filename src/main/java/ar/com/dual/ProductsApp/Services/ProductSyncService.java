@@ -3,9 +3,10 @@ package ar.com.dual.ProductsApp.Services;
 import ar.com.dual.ProductsApp.Model.*;
 import ar.com.dual.ProductsApp.Repository.*;
 import ar.com.dual.common.Services.WooCommerceService;
-import lombok.Getter;
+import ar.com.dual.common.Sync.SyncFailedException;
+import ar.com.dual.common.Sync.SyncResult;
+import ar.com.dual.common.Sync.SyncStatus;
 import lombok.RequiredArgsConstructor;
-import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 
 import org.springframework.scheduling.annotation.Scheduled;
@@ -74,7 +75,7 @@ public class ProductSyncService {
                     .collectList()
                     .blockOptional()
                     .orElseThrow(() -> new SyncFailedException("No se pudieron obtener productos de WooCommerce o la lista está vacía"));
-            result.setTotalProducts(productDTOs.size());
+            result.setTotalItems(productDTOs.size());
             currentSyncRecord.setTotalProductsFetched(productDTOs.size());
 
             List<Product> productsToSave = new ArrayList<>();
@@ -82,15 +83,15 @@ public class ProductSyncService {
                 try {
                     Product product = convertProductDTOToEntity(dto, imageCache, categoryCache);
                     productsToSave.add(product);
-                    result.incrementProcessed();
+                    result.incrementProcessedItems();
                 } catch (Exception e) {
                     log.error("Error procesando producto DTO ID {}: {}", dto.getId(), e.getMessage(), e);
                 }
             }
-            currentSyncRecord.setProcessedProducts(result.getProcessed());
+            currentSyncRecord.setProcessedProducts(result.getProcessedItems());
 
             saveProductsAndRelations(productsToSave, result);
-            currentSyncRecord.setSavedProducts(result.getSavedProducts());
+            currentSyncRecord.setSavedProducts(result.getSavedItems());
 
             return prepareSuccessfulResult(result, currentSyncRecord, startTimeMillis);
         } catch (Exception e) {
@@ -372,7 +373,7 @@ public class ProductSyncService {
 
             productRepository.deleteAllInBatch();
             List<Product> savedProducts = productRepository.saveAll(products);
-            result.setSavedProducts(savedProducts.size());
+            result.setSavedItems(savedProducts.size());
 
         } catch (Exception e) {
             log.error("Error al guardar productos y relaciones: {}", e.getMessage(), e);
@@ -437,7 +438,7 @@ public class ProductSyncService {
     private CompletableFuture<SyncResult> prepareSuccessfulResult(SyncResult result, SyncLogRecord syncRecord, long startTimeMillis) {
         long duration = System.currentTimeMillis() - startTimeMillis;
         result.setSuccess(true);
-        result.setDuration(duration);
+        result.setDurationMillis(duration);   // cambio setDurtation por SetDurationsMillis()
 
         syncRecord.setEndTime(LocalDateTime.now());
         syncRecord.setStatus(SyncStatus.COMPLETED);
@@ -469,32 +470,7 @@ public class ProductSyncService {
         return CompletableFuture.failedFuture(e instanceof SyncFailedException ? e : new SyncFailedException(e.getMessage(), e));
     }
 
-    @Getter
-    public static class SyncResult {
-        @Setter
-        private boolean success;
-        @Setter
-        private String errorMessage;
-        @Setter
-        private int totalProducts;
-        private int processed;
-        @Setter
-        private int savedProducts;
-        @Setter
-        private long duration;
 
-        public void incrementProcessed() { this.processed++; }
 
-        @Override
-        public String toString() {
-            return String.format(
-                    "SyncResult{total=%d, processed=%d, saved=%d, success=%s, duration=%dms}",
-                    totalProducts, processed, savedProducts, success, duration);
-        }
-    }
 
-    public static class SyncFailedException extends RuntimeException {
-        public SyncFailedException(String message) { super(message); }
-        public SyncFailedException(String message, Throwable cause) { super(message, cause); }
-    }
 }

@@ -1,4 +1,3 @@
-// D:/ProyectosDual/ProductsApp/src/main/java/ar/com/dual/ProductsApp/View/ProductCardView.java
 package ar.com.dual.ProductsApp.View;
 
 import ar.com.dual.ProductsApp.Model.Product;
@@ -12,20 +11,28 @@ import com.vaadin.flow.component.combobox.MultiSelectComboBox;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.H2;
 import com.vaadin.flow.component.html.Span;
-import com.vaadin.flow.component.orderedlayout.*;
+import com.vaadin.flow.component.orderedlayout.FlexComponent;
+import com.vaadin.flow.component.orderedlayout.FlexLayout;
+import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
+import com.vaadin.flow.component.orderedlayout.Scroller;
+import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.component.textfield.TextField;
 import com.vaadin.flow.data.value.ValueChangeMode;
 import com.vaadin.flow.router.PageTitle;
 import com.vaadin.flow.router.Route;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 @Route(value = "product-cards", layout = MainLayout.class)
 @PageTitle("Productos (Tarjetas) | Dual Equipamientos")
 public class ProductCardView extends VerticalLayout {
+    private static final Logger log = LoggerFactory.getLogger(ProductCardView.class); // Logger
 
     private final ProductViewService productViewService;
     private final PricingService pricingService;
@@ -51,15 +58,18 @@ public class ProductCardView extends VerticalLayout {
         add(new H2("Catálogo de Productos"), createToolbar(availableCategories));
 
         cardContainer = new FlexLayout();
-        cardContainer.setFlexWrap(FlexLayout.FlexWrap.WRAP); // Para que las tarjetas fluyan
-        cardContainer.setJustifyContentMode(FlexComponent.JustifyContentMode.START); // o SPACE_AROUND
-        cardContainer.getStyle().set("gap", "var(--lumo-space-l)"); // Espacio entre tarjetas
+        cardContainer.setFlexWrap(FlexLayout.FlexWrap.WRAP);
+        cardContainer.setJustifyContentMode(FlexComponent.JustifyContentMode.START); // O CENTER si prefieres
+        cardContainer.getStyle().set("gap", "var(--lumo-space-l)");
         cardContainer.setWidthFull();
+        // Para padding alrededor del contenedor de tarjetas, si es necesario
+        // cardContainer.getStyle().set("padding", "var(--lumo-space-m)");
+
 
         Scroller scroller = new Scroller(cardContainer);
         scroller.setSizeFull();
         add(scroller);
-        expand(scroller); // Para que el scroller ocupe el espacio restante
+        expand(scroller);
 
         updateProductCards();
     }
@@ -110,24 +120,29 @@ public class ProductCardView extends VerticalLayout {
             spec = spec.and(ProductSpecifications.inCategories(categoryIds));
         }
 
-        // Obtener los DTOs para las tarjetas
         List<ProductCardItemDTO> productCardItems = productViewService.findAllForCardView(spec);
 
         cardContainer.removeAll();
         if (productCardItems.isEmpty()) {
-            cardContainer.add(new Div(new Span("No se encontraron productos con los filtros seleccionados.")));
+            Div emptyState = new Div(new Span("No se encontraron productos con los filtros seleccionados."));
+            emptyState.getStyle().set("padding", "var(--lumo-space-l)").set("text-align", "center").set("width", "100%");
+            cardContainer.add(emptyState);
         } else {
             productCardItems.forEach(dto -> {
-                // Necesitamos la entidad Product completa para PricingService
-                // Esto podría optimizarse si PricingService solo necesita el precio base.
-                // Por ahora, lo cargamos. Si es un problema de rendimiento, se puede revisar.
                 try {
+                    // Necesitamos la entidad Product completa para PricingService
                     Product fullProduct = productViewService.findProductByIdForDetailView(dto.getId());
                     ProductCardComponent cardComponent = new ProductCardComponent(dto, pricingService, fullProduct);
                     cardContainer.add(cardComponent);
-                } catch (Exception e) {
-                    // Log error, tal vez mostrar una tarjeta de error simple
-                    System.err.println("Error al crear tarjeta para producto ID " + dto.getId() + ": " + e.getMessage());
+                } catch (NoSuchElementException e) {
+                    log.warn("Producto con ID {} listado para tarjeta no fue encontrado para detalles. Omitiendo tarjeta.", dto.getId());
+                    // Opcionalmente, podrías añadir una tarjeta de error simple aquí
+                    // Div errorCard = new Div(new Text("Error al cargar producto ID " + dto.getId()));
+                    // errorCard.getStyle().set("border", "1px solid red").set("padding", "var(--lumo-space-m)").set("width", "300px");
+                    // cardContainer.add(errorCard);
+                }
+                catch (Exception e) {
+                    log.error("Error al crear tarjeta para producto ID {}: {}", dto.getId(), e.getMessage(), e);
                 }
             });
         }

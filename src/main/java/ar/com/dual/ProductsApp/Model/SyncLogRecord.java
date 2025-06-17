@@ -1,5 +1,6 @@
 package ar.com.dual.ProductsApp.Model;
 
+import ar.com.dual.common.Sync.SyncStatus;
 import jakarta.persistence.*;
 import lombok.Data;
 import lombok.NoArgsConstructor;

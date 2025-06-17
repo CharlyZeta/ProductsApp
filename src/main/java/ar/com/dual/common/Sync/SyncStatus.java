@@ -1,4 +1,4 @@
-package ar.com.dual.ProductsApp.Model;
+package ar.com.dual.common.Sync;
 
 public enum SyncStatus {
     STARTED,
