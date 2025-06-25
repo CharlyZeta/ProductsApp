@@ -70,7 +70,6 @@ public class CustomerSyncService {
         CustomerSyncLogRecord currentSyncRecord = new CustomerSyncLogRecord(LocalDateTime.now(), SyncStatus.STARTED);
         // YA NO ES NECESARIO: currentSyncRecord.setSyncType("CUSTOMERS");
         try {
-            // MODIFICADO: Usar el nuevo repositorio
             currentSyncRecord = customerSyncLogRecordRepository.save(currentSyncRecord);
             log.info("Registro de sincronización de CLIENTES iniciado con ID: {}", currentSyncRecord.getId());
         } catch (Exception logEx) {
@@ -218,7 +217,6 @@ public class CustomerSyncService {
         }
     }
 
-    // MODIFICADO: El tipo del parámetro syncRecord ahora es CustomerSyncLogRecord
     private CompletableFuture<SyncResult> prepareSuccessfulResult(SyncResult result, CustomerSyncLogRecord syncRecord, long startTimeMillis) {
         long duration = System.currentTimeMillis() - startTimeMillis;
         result.setSuccess(true);
@@ -227,7 +225,6 @@ public class CustomerSyncService {
         syncRecord.setEndTime(LocalDateTime.now());
         syncRecord.setStatus(SyncStatus.COMPLETED);
         try {
-            // MODIFICADO: Usar el nuevo repositorio
             customerSyncLogRecordRepository.save(syncRecord);
             log.info("Registro de sincronización de CLIENTES ID {} actualizado a COMPLETED.", syncRecord.getId());
         } catch (Exception logEx) {
@@ -261,8 +258,5 @@ public class CustomerSyncService {
         return CompletableFuture.failedFuture(e instanceof SyncFailedException ? e : new SyncFailedException(e.getMessage(), e));
     }
 
-    // Las clases SyncResult y SyncFailedException pueden permanecer aquí o moverse a un paquete común
-    // si decides reutilizarlas tal cual para otros servicios de sincronización.
-    // Si las mueves, asegúrate de actualizar los imports.
 
 }

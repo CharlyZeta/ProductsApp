@@ -139,88 +139,136 @@ public class ProductSyncService {
         return product;
     }
 
+    /**
+     * Procesa las imágenes de un producto DTO, las convierte a entidades ProductImage,
+     * maneja la unicidad y establece la imagen primaria.
+     *
+     * @param dto El ProductDTO de WooCommerce.
+     * @param product La entidad Product a la que se asignarán las imágenes.
+     * @param imageCache Un caché de ProductImage para reutilizar instancias.
+     */
     private void processProductImages(ProductDTO dto, Product product, Map<Long, ProductImage> imageCache) {
         if (dto.getImages() == null || dto.getImages().isEmpty()) {
             product.setImages(new ArrayList<>());
             return;
         }
 
-        List<ProductImage> processedImages = new ArrayList<>();
-        // Iterar usando un índice para saber cuál es la primera imagen del array del DTO
+        // Usamos un LinkedHashMap para mantener el orden de inserción
+        // y asegurar la unicidad de las imágenes por ID o SRC.
+        // La clave será un identificador único para la imagen.
+        LinkedHashMap<String, ProductImage> uniqueImages = new LinkedHashMap<>();
+
         for (int i = 0; i < dto.getImages().size(); i++) {
             Object imgObj = dto.getImages().get(i);
             try {
                 ProductImage imageEntity = convertToProductImage(imgObj, imageCache);
-                if (imageEntity != null) {
-                    // Establecer isPrimary basado en el índice del array del DTO
-                    // La primera imagen (índice 0) es la primaria.
+                if (imageEntity == null) {
+                    continue; // Saltar si la conversión falló
+                }
+
+                // Crear una clave única para la imagen (ID si existe, de lo contrario SRC)
+                String imageKey;
+                if (imageEntity.getId() != null) {
+                    imageKey = "id_" + imageEntity.getId();
+                } else if (imageEntity.getSrc() != null) {
+                    imageKey = "src_" + imageEntity.getSrc();
+                } else {
+                    log.warn("Imagen sin ID ni SRC válido, se omitirá: {}", imageEntity);
+                    continue;
+                }
+
+                // Si esta imagen no ha sido procesada y añadida a nuestra lista única
+                if (!uniqueImages.containsKey(imageKey)) {
+                    // Establecer isPrimary solo en la primera aparición de la imagen
                     imageEntity.setIsPrimary(i == 0);
 
-                    // Asignar el índice del array como 'position' si el campo 'position'
-                    // no fue poblado desde el JSON (es decir, si es null).
-                    // Si ya tiene un valor (del JSON), lo respetamos.
+                    // Asignar la posición si no fue poblada desde el JSON
                     if (imageEntity.getPosition() == null) {
                         imageEntity.setPosition(i);
                     }
-                    // Si quisieras que el índice del array SIEMPRE sobreescriba la posición del JSON:
-                    // imageEntity.setPosition(i);
-
-                    if (!processedImages.contains(imageEntity)) { // Evitar duplicados en la lista del producto
-                        processedImages.add(imageEntity);
-                    }
+                    uniqueImages.put(imageKey, imageEntity);
+                } else {
+                    // Si la imagen ya está en el mapa, significa que ya procesamos su primera aparición.
+                    // No modificamos su estado isPrimary ni la añadimos de nuevo.
+                    // La instancia en el mapa ya tiene el estado isPrimary correcto (true si fue la primera).
+                    // Opcional: Si la posición del DTO actual es mejor (ej. más pequeña), podrías actualizarla.
+                    // ProductImage existing = uniqueImages.get(imageKey);
+                    // if (imageEntity.getPosition() != null && (existing.getPosition() == null || imageEntity.getPosition() < existing.getPosition())) {
+                    //     existing.setPosition(imageEntity.getPosition());
+                    // }
                 }
             } catch (Exception e) {
                 log.error("Error procesando imagen (índice {}) para producto DTO ID {}: {}", i, dto.getId(), e.getMessage(), e);
             }
         }
 
-        // Opcional: Verificar si alguna imagen quedó como primaria (debería ser la de índice 0 si hay imágenes)
-        boolean primaryActuallySet = processedImages.stream().anyMatch(img -> Boolean.TRUE.equals(img.getIsPrimary()));
-        if (!processedImages.isEmpty() && !primaryActuallySet) {
-            log.warn("Producto ID {}: Después del procesamiento, ninguna imagen fue marcada como primaria. Esto es inesperado si hay imágenes.", product.getId());
-            // Como un fallback muy defensivo, podrías marcar la primera de la lista procesada:
-            // if (!processedImages.isEmpty()) { processedImages.get(0).setIsPrimary(true); }
+        // Convertir el LinkedHashMap a una lista para el producto
+        List<ProductImage> finalProcessedImages = new ArrayList<>(uniqueImages.values());
+
+        // --- Bloque de validación y ajuste defensivo (mejorado) ---
+        boolean primaryActuallySet = finalProcessedImages.stream().anyMatch(img -> Boolean.TRUE.equals(img.getIsPrimary()));
+        if (!finalProcessedImages.isEmpty() && !primaryActuallySet) {
+            log.warn("Producto ID {}: Después del procesamiento, ninguna imagen fue marcada como primaria. Esto es inesperado si hay imágenes. Forzando la primera imagen en la lista procesada como primaria.", product.getId());
+            // Como fallback, forzamos la primera imagen de la lista final como primaria
+            finalProcessedImages.get(0).setIsPrimary(true);
         } else if (primaryActuallySet) {
-            long primaryCount = processedImages.stream().filter(img -> Boolean.TRUE.equals(img.getIsPrimary())).count();
+            long primaryCount = finalProcessedImages.stream().filter(img -> Boolean.TRUE.equals(img.getIsPrimary())).count();
             if (primaryCount > 1) {
-                log.warn("Producto ID {}: Múltiples imágenes ({}) marcadas como primarias. Revisar lógica, solo la de índice 0 debería serlo.", product.getId(), primaryCount);
-            } else if (primaryCount == 1) {
-                log.trace("Producto ID {}: Una imagen marcada como primaria correctamente.", product.getId());
+                log.warn("Producto ID {}: Múltiples imágenes ({}) marcadas como primarias. Revisar lógica, solo la de índice 0 debería serlo. Ajustando para que solo la primera sea primaria.", product.getId(), primaryCount);
+                // Si por alguna razón hay múltiples primarias, aseguramos que solo la primera lo sea
+                boolean firstPrimaryFound = false;
+                for (ProductImage img : finalProcessedImages) {
+                    if (Boolean.TRUE.equals(img.getIsPrimary())) {
+                        if (!firstPrimaryFound) {
+                            firstPrimaryFound = true; // Mantenerla como primaria
+                        } else {
+                            img.setIsPrimary(false); // Desmarcar las subsiguientes
+                        }
+                    }
+                }
             }
+            // Si primaryCount == 1, no hacemos nada, ya está correcto.
         }
+        // --- Fin del bloque de validación y ajuste defensivo ---
 
         // Ordenar las imágenes por el campo 'position' antes de asignarlas al producto
-        // Esto es bueno para la consistencia si se accede a la lista de imágenes directamente.
-        // Usamos Comparator.nullsLast para manejar el caso (aunque no debería ser null ahora).
-        processedImages.sort(Comparator.comparing(ProductImage::getPosition, Comparator.nullsLast(Comparator.naturalOrder())));
+        finalProcessedImages.sort(Comparator.comparing(ProductImage::getPosition, Comparator.nullsLast(Comparator.naturalOrder())));
 
-        product.setImages(processedImages);
+        product.setImages(finalProcessedImages);
     }
 
+    /**
+     * Convierte un objeto de imagen (ProductImage DTO o Map) a una entidad ProductImage.
+     * Reutiliza instancias de la caché o del repositorio si ya existen.
+     *
+     * @param imageObj El objeto de imagen del DTO de WooCommerce.
+     * @param imageCache Un caché de ProductImage para reutilizar instancias.
+     * @return La entidad ProductImage correspondiente, o null si no es válida.
+     */
     private ProductImage convertToProductImage(Object imageObj, Map<Long, ProductImage> imageCache) {
         Long imageId;
         String src;
         String name;
         String alt;
         Integer position;
-        Object rawPosition; // Para logging
+        // Object rawPosition; // Para logging, no es estrictamente necesario aquí
 
-        if (imageObj instanceof ProductImage dtoImage) {
+        if (imageObj instanceof ProductImage dtoImage) { // Si ya es una instancia de ProductImage (ej. de un DTO mapeado)
             imageId = dtoImage.getId();
             src = dtoImage.getSrc();
             name = dtoImage.getName();
             alt = dtoImage.getAlt();
-            position = dtoImage.getPosition(); // Jackson debería haber poblado esto si ProductImage tiene @JsonProperty("position")
-            rawPosition = position;
+            position = dtoImage.getPosition();
+            // rawPosition = position;
             log.trace("Image from DTO (ProductImage instance): id={}, src={}, name={}, alt={}, position={}", imageId, src, name, alt, position);
-        } else if (imageObj instanceof Map<?, ?> imageMap) {
+        } else if (imageObj instanceof Map<?, ?> imageMap) { // Si es un mapa (JSON genérico)
             imageId = parseSafeLong(imageMap.get("id"));
             src = getSafeString(imageMap, "src");
             name = getSafeString(imageMap, "name");
             alt = getSafeString(imageMap, "alt");
-            rawPosition = imageMap.get("position");
-            position = parseSafeInteger(rawPosition);
-            log.trace("Image from DTO (Map instance): id={}, src={}, name={}, alt={}, rawPositionValue={}, parsedPosition={}", imageId, src, name, alt, rawPosition, position);
+            // rawPosition = imageMap.get("position");
+            position = parseSafeInteger(imageMap.get("position"));
+            log.trace("Image from DTO (Map instance): id={}, src={}, name={}, alt={}, rawPositionValue={}, parsedPosition={}", imageId, src, name, alt, imageMap.get("position"), position);
         } else {
             log.warn("Tipo de imagen no soportado en DTO: {}. Objeto: {}",
                     (imageObj != null ? imageObj.getClass().getName() : "null"),
@@ -235,30 +283,34 @@ public class ProductSyncService {
 
         ProductImage imageEntity;
 
+        // Buscar en caché por ID
         if (imageId != null && imageCache.containsKey(imageId)) {
             imageEntity = imageCache.get(imageId);
         } else {
+            // Buscar en repositorio por SRC si no está en caché por ID
             Optional<ProductImage> foundBySrc = productImageRepository.findBySrc(src);
-            if (foundBySrc.isPresent() && foundBySrc.get().getId() != null && imageCache.containsKey(foundBySrc.get().getId())) {
-                imageEntity = imageCache.get(foundBySrc.get().getId());
+            if (foundBySrc.isPresent()) {
+                imageEntity = foundBySrc.get();
+                // Si la imagen encontrada por SRC tiene un ID y no está en caché, añadirla
+                if (imageEntity.getId() != null && !imageCache.containsKey(imageEntity.getId())) {
+                    imageCache.put(imageEntity.getId(), imageEntity);
+                }
+                // Si el DTO tenía un ID diferente al encontrado por SRC, loguear advertencia
                 if (imageId != null && !imageId.equals(imageEntity.getId())) {
                     log.warn("Conflicto de ID para imagen con src {}. ID DTO: {}, ID encontrado por src: {}. Usando entidad con ID: {}",
                             src, imageId, imageEntity.getId(), imageEntity.getId());
                 }
-            } else if (foundBySrc.isPresent()) {
-                imageEntity = foundBySrc.get();
             } else {
+                // Si no se encuentra, crear una nueva entidad
                 imageEntity = new ProductImage();
             }
 
+            // Si el DTO tenía un ID, asignarlo a la entidad y añadir/actualizar en caché
             if (imageId != null) {
                 imageEntity.setId(imageId);
-                if (!imageCache.containsKey(imageId)) {
-                    imageCache.put(imageId, imageEntity);
-                } else {
-                    imageEntity = imageCache.get(imageId);
-                }
+                imageCache.put(imageId, imageEntity); // Siempre poner en caché con el ID del DTO
             } else if (imageEntity.getId() != null && !imageCache.containsKey(imageEntity.getId())) {
+                // Si la entidad ya tenía un ID (ej. de DB) y no estaba en caché, añadirla
                 imageCache.put(imageEntity.getId(), imageEntity);
             }
         }
@@ -271,26 +323,27 @@ public class ProductSyncService {
         return imageEntity;
     }
 
+
     private void processProductCategories(ProductDTO dto, Product product, Map<Long, Category> categoryCache) {
         if (dto.getCategories() == null || dto.getCategories().isEmpty()) {
             product.setCategories(new ArrayList<>());
             return;
         }
 
-        List<Category> resolvedCategories = new ArrayList<>();
+        List<Category> processedCategories = new ArrayList<>();
         for (Object catObj : dto.getCategories()) {
             try {
                 Category categoryEntity = convertToCategory(catObj, categoryCache);
                 if (categoryEntity != null) {
-                    if (!resolvedCategories.contains(categoryEntity)) {
-                        resolvedCategories.add(categoryEntity);
+                    if (!processedCategories.contains(categoryEntity)) { // Evitar duplicados
+                        processedCategories.add(categoryEntity);
                     }
                 }
             } catch (Exception e) {
                 log.error("Error procesando categoría para producto DTO ID {}: {}", dto.getId(), e.getMessage(), e);
             }
         }
-        product.setCategories(resolvedCategories);
+        product.setCategories(processedCategories);
     }
 
     private Category convertToCategory(Object categoryObj, Map<Long, Category> categoryCache) {
@@ -306,7 +359,7 @@ public class ProductSyncService {
             categoryId = parseSafeLong(categoryMap.get("id"));
             name = getSafeString(categoryMap, "name");
             slug = getSafeString(categoryMap, "slug");
-        } else if (categoryObj instanceof Category existingEntity) {
+        } else if (categoryObj instanceof Category existingEntity) { // Si ya es una entidad Category
             categoryId = existingEntity.getId();
             name = existingEntity.getName();
             slug = existingEntity.getSlug();
@@ -438,7 +491,7 @@ public class ProductSyncService {
     private CompletableFuture<SyncResult> prepareSuccessfulResult(SyncResult result, SyncLogRecord syncRecord, long startTimeMillis) {
         long duration = System.currentTimeMillis() - startTimeMillis;
         result.setSuccess(true);
-        result.setDurationMillis(duration);   // cambio setDurtation por SetDurationsMillis()
+        result.setDurationMillis(duration);
 
         syncRecord.setEndTime(LocalDateTime.now());
         syncRecord.setStatus(SyncStatus.COMPLETED);
@@ -469,8 +522,4 @@ public class ProductSyncService {
         }
         return CompletableFuture.failedFuture(e instanceof SyncFailedException ? e : new SyncFailedException(e.getMessage(), e));
     }
-
-
-
-
 }
