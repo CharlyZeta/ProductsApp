@@ -1,0 +1,29 @@
+/* En: src/main/resources/META-INF/resources/frontend/styles/customer-view-styles.css */
+
+/* Clases para las calificaciones de clientes */
+.rating-green {
+    background-color: #4CAF50; /* Verde */
+    color: white;
+}
+.rating-yellow {
+    background-color: #FFEB3B; /* Amarillo */
+    color: #333; /* Texto oscuro para contraste */
+}
+.rating-red {
+    background-color: #F44336; /* Rojo */
+    color: white;
+}
+
+/* Clases para los botones de acción con fondo */
+.bg-green-500 {
+    background-color: #4CAF50;
+}
+.bg-blue-500 {
+    background-color: #2196F3;
+}
+.text-white {
+    color: white;
+}
+.rounded-full {
+    border-radius: 9999px;
+}

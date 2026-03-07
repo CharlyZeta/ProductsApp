@@ -1,5 +1,6 @@
 package ar.com.dual.ProductsApp.View;
 
+import ar.com.dual.CustomersApp.View.CustomerListView;
 import com.vaadin.flow.component.applayout.AppLayout;
 import com.vaadin.flow.component.applayout.DrawerToggle;
 import com.vaadin.flow.component.html.Div; // Importar Div
@@ -44,6 +45,8 @@ public class MainLayout extends AppLayout {
         mainNav.addItem(new SideNavItem("Productos", ProductListView.class, VaadinIcon.PACKAGE.create()));
         mainNav.addItem(new SideNavItem("Productos (Tarjetas)", ProductCardView.class, VaadinIcon.GRID_BIG.create()));
         mainNav.addItem(new SideNavItem("Productos (Pago Diario)", ProductListPagoDiarioView.class, VaadinIcon.GRID_SMALL.create()));
+        mainNav.addItem(new SideNavItem("Customers", CustomerListView.class, VaadinIcon.GROUP.create())); // ¡Añadir esta línea!
+
 
         Scroller mainScroller = new Scroller(mainNav);
         mainScroller.setClassName(LumoUtility.Padding.SMALL);
